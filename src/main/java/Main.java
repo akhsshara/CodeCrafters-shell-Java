@@ -136,8 +136,14 @@ public class Main {
                         TreeSet<String> fileCandidates = new TreeSet<>();
                         boolean isCustomCompleter = false;
 
+                        // Support basic flag suggestions for the "complete" command itself
+                        if (baseCommand.equals("complete") && filePrefix.startsWith("-")) {
+                            if ("-c".startsWith(filePrefix)) fileCandidates.add("-c");
+                            if ("-p".startsWith(filePrefix)) fileCandidates.add("-p");
+                        }
+
                         // Check if a programmable completion script is registered for this command
-                        if (customCompleters.containsKey(baseCommand)) {
+                        if (fileCandidates.isEmpty() && customCompleters.containsKey(baseCommand)) {
                             isCustomCompleter = true;
                             String completerScript = customCompleters.get(baseCommand);
                             try {
@@ -159,7 +165,7 @@ public class Main {
 
                         File targetDir = null;
                         // Fallback to local file discovery if no custom completer handles it
-                        if (!isCustomCompleter) {
+                        if (fileCandidates.isEmpty() && !isCustomCompleter) {
                             String pathPrefix = "";
                             if (filePrefix.contains("/")) {
                                 int lastSlashIdx = filePrefix.lastIndexOf('/');
@@ -373,6 +379,15 @@ public class Main {
                         String scriptPath = commandArgs.get(2);
                         String targetCmd = commandArgs.get(3);
                         customCompleters.put(targetCmd, scriptPath);
+                    } 
+                    // Handle printing missing or active specifications (-p flag)
+                    else if (commandArgs.size() >= 3 && commandArgs.get(1).equals("-p")) {
+                        String targetCmd = commandArgs.get(2);
+                        if (customCompleters.containsKey(targetCmd)) {
+                            System.out.println("complete -C '" + customCompleters.get(targetCmd) + "' " + targetCmd);
+                        } else {
+                            System.out.println("complete: " + targetCmd + ": no completion specification");
+                        }
                     }
                 }
                 // Handle the "cd" builtin
