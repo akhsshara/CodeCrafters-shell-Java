@@ -39,7 +39,7 @@ public class Main {
                     tabCount = 0; // Reset tab tracking
                     break;
                 }
-                // Handle Tab key (Autocompletion / Multiple Completions)
+                // Handle Tab key (Autocompletion / Partial Completions)
                 else if (c == '\t') {
                     tabCount++;
                     String currentInput = currentLine.toString();
@@ -77,34 +77,46 @@ public class Main {
                         }
 
                         if (!candidates.isEmpty()) {
-                            // Unique single match case
+                            // Case 1: Unique single match
                             if (candidates.size() == 1) {
                                 String completed = candidates.first();
                                 String remainder = completed.substring(currentInput.length()) + " ";
                                 currentLine.append(remainder);
                                 System.out.print(remainder);
                                 System.out.flush();
-                                tabCount = 0; // Reset since completion succeeded
+                                tabCount = 0; 
                             } 
-                            // Multiple matches case
+                            // Case 2: Multiple matches (Check for shared partial prefix)
                             else {
-                                if (tabCount == 1) {
-                                    // First TAB: Ring the bell
-                                    System.out.print("\u0007");
+                                String longestPrefix = findLongestCommonPrefix(new ArrayList<>(candidates));
+                                
+                                // If there's a shared partial prefix longer than what's typed, autocomplete up to it
+                                if (longestPrefix.length() > currentInput.length()) {
+                                    String remainder = longestPrefix.substring(currentInput.length());
+                                    currentLine.append(remainder);
+                                    System.out.print(remainder);
                                     System.out.flush();
-                                } else if (tabCount >= 2) {
-                                    // Second TAB: Display options alphabetically separated by double spaces
-                                    System.out.print("\r\n");
-                                    StringBuilder optionsBuilder = new StringBuilder();
-                                    for (String candidate : candidates) {
-                                        optionsBuilder.append(candidate).append("  ");
+                                    tabCount = 0; // Reset tab count because we advanced the text state
+                                } else {
+                                    // No shared partial progress possible, rely on consecutive tab count
+                                    if (tabCount == 1) {
+                                        // First TAB at the branch point: Ring the bell
+                                        System.out.print("\u0007");
+                                        System.out.flush();
+                                    } else if (tabCount >= 2) {
+                                        // Second TAB at the branch point: Display options alphabetically
+                                        System.out.print("\r\n");
+                                        StringBuilder optionsBuilder = new StringBuilder();
+                                        for (String candidate : candidates) {
+                                            optionsBuilder.append(candidate).append("  ");
+                                        }
+                                        System.out.println(optionsBuilder.toString().trim());
+                                        
+                                        // Redraw prompt with the input buffer preserved
+                                        System.out.print("$ " + currentLine.toString());
+                                        System.out.flush();
+                                        tabCount = 0; 
                                     }
-                                    System.out.println(optionsBuilder.toString().trim());
-                                    
-                                    // Print the prompt and restore current text on a new line
-                                    System.out.print("$ " + currentInput);
-                                    System.out.flush();
-                                    tabCount = 0; // Reset tracking state after display
                                 }
                             }
                         } else {
@@ -122,7 +134,7 @@ public class Main {
                 }
                 // Handle Backspace
                 else if (c == 127 || c == '\b') {
-                    tabCount = 0; // Reset tab tracking
+                    tabCount = 0; 
                     if (currentLine.length() > 0) {
                         currentLine.setLength(currentLine.length() - 1);
                         System.out.print("\b \b");
@@ -131,7 +143,7 @@ public class Main {
                 }
                 // Handle standard text input
                 else {
-                    tabCount = 0; // Reset tab tracking
+                    tabCount = 0; 
                     currentLine.append(c);
                     System.out.print(c);
                     System.out.flush();
@@ -336,6 +348,19 @@ public class Main {
                 }
             }
         }
+    }
+
+    // Finds the longest shared initial substring among all candidates
+    private static String findLongestCommonPrefix(List<String> strs) {
+        if (strs == null || strs.isEmpty()) return "";
+        String prefix = strs.get(0);
+        for (int i = 1; i < strs.size(); i++) {
+            while (strs.get(i).indexOf(prefix) != 0) {
+                prefix = prefix.substring(0, prefix.length() - 1);
+                if (prefix.isEmpty()) return "";
+            }
+        }
+        return prefix;
     }
 
     // Configures POSIX terminal raw mode using the stty shell invocation
