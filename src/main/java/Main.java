@@ -152,7 +152,7 @@ public class Main {
             } finally {
                 // Always restore stdout and close the file stream if opened
                 if (redirectFile != null) {
-                    System.out.out.close();
+                    System.out.close(); // Fixed typo here
                     System.setOut(originalOut);
                 }
             }
