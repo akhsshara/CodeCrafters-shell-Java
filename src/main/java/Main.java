@@ -30,7 +30,6 @@ public class Main {
             } 
             // Handle the "echo" builtin
             else if (command.equals("echo")) {
-                // Join arguments with a single space when printing
                 StringBuilder sb = new StringBuilder();
                 for (int i = 1; i < argsList.size(); i++) {
                     sb.append(argsList.get(i));
@@ -109,7 +108,7 @@ public class Main {
         }
     }
 
-    // Parser that handles unquoted text, single quotes, double quotes, and backslashes
+    // Comprehensive shell parser supporting escaping and quoting states
     private static List<String> parseArguments(String input) {
         List<String> list = new ArrayList<>();
         StringBuilder currentArg = new StringBuilder();
@@ -121,26 +120,51 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            // Handle backslash outside of any quotes
+            // 1. Handle backslash outside quotes
             if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
                 if (i + 1 < input.length()) {
-                    i++; // Skip the backslash
-                    currentArg.append(input.charAt(i)); // Add the escaped character literally
+                    i++; 
+                    currentArg.append(input.charAt(i)); 
                     hasContent = true;
                 }
-            } else if (c == '\'' && !inDoubleQuotes) {
+            } 
+            // 2. Handle backslash inside double quotes
+            else if (c == '\\' && inDoubleQuotes) {
+                if (i + 1 < input.length()) {
+                    char nextChar = input.charAt(i + 1);
+                    // Only escape specific special characters inside double quotes
+                    if (nextChar == '"' || nextChar == '\\' || nextChar == '$' || nextChar == '`') {
+                        currentArg.append(nextChar);
+                        i++; // Skip the escaped character index
+                    } else {
+                        currentArg.append(c); // Treat backslash literally
+                    }
+                    hasContent = true;
+                } else {
+                    currentArg.append(c);
+                    hasContent = true;
+                }
+            }
+            // 3. Toggle Single Quotes
+            else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 hasContent = true; 
-            } else if (c == '"' && !inSingleQuotes) {
+            } 
+            // 4. Toggle Double Quotes
+            else if (c == '"' && !inSingleQuotes) {
                 inDoubleQuotes = !inDoubleQuotes;
                 hasContent = true;
-            } else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
+            } 
+            // 5. Handle spaces separating arguments
+            else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
                 if (currentArg.length() > 0 || hasContent) {
                     list.add(currentArg.toString());
                     currentArg.setLength(0);
                     hasContent = false;
                 }
-            } else {
+            } 
+            // 6. Append any regular text
+            else {
                 currentArg.append(c);
                 hasContent = true;
             }
