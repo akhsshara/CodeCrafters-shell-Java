@@ -5,6 +5,7 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.TreeSet;
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -34,27 +35,63 @@ public class Main {
                     System.out.print("\r\n");
                     break;
                 }
-                // Handle Tab key (Autocompletion)
+                // Handle Tab key (Autocompletion with Executables)
                 else if (c == '\t') {
                     String currentInput = currentLine.toString();
-                    String completed = null;
-
-                    // Check if current input matches the start of any builtin
-                    for (String builtin : builtins) {
-                        if (!currentInput.isEmpty() && builtin.startsWith(currentInput)) {
-                            completed = builtin;
-                            break;
+                    
+                    // ONLY autocomplete if we are still typing the command name (no spaces)
+                    if (!currentInput.contains(" ") && !currentInput.isEmpty()) {
+                        
+                        // Gather all possible completion candidates (Builtins + PATH Executables)
+                        // Using a TreeSet keeps them alphabetically sorted
+                        TreeSet<String> candidates = new TreeSet<>();
+                        
+                        // Add builtins that match
+                        for (String builtin : builtins) {
+                            if (builtin.startsWith(currentInput)) {
+                                candidates.add(builtin);
+                            }
                         }
-                    }
+                        
+                        // Scan PATH directories for matching executables
+                        String pathEnv = System.getenv("PATH");
+                        if (pathEnv != null) {
+                            String[] directories = pathEnv.split(File.pathSeparator);
+                            for (String dir : directories) {
+                                File folder = new File(dir);
+                                if (folder.exists() && folder.isDirectory()) {
+                                    File[] files = folder.listFiles();
+                                    if (files != null) {
+                                        for (File file : files) {
+                                            if (file.isFile() && file.canExecute() && file.getName().startsWith(currentInput)) {
+                                                candidates.add(file.getName());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-                    if (completed != null) {
-                        // Calculate what needs to be appended, plus a trailing space
-                        String remainder = completed.substring(currentInput.length()) + " ";
-                        currentLine.append(remainder);
-                        System.out.print(remainder);
-                        System.out.flush();
+                        if (!candidates.isEmpty()) {
+                            // If there is exactly one distinct match, autocomplete it completely
+                            if (candidates.size() == 1) {
+                                String completed = candidates.first();
+                                String remainder = completed.substring(currentInput.length()) + " ";
+                                currentLine.append(remainder);
+                                System.out.print(remainder);
+                                System.out.flush();
+                            } else {
+                                // Stage requirement fallback: if there are multiple matches, don't fill anything yet
+                                System.out.print("\u0007");
+                                System.out.flush();
+                            }
+                        } else {
+                            // Ring a bell if no matches are found
+                            System.out.print("\u0007");
+                            System.out.flush();
+                        }
                     } else {
-                        // Optional: Trigger a terminal bell if no match is found
+                        // Ring a bell if it contains spaces or is empty
                         System.out.print("\u0007");
                         System.out.flush();
                     }
@@ -63,7 +100,6 @@ public class Main {
                 else if (c == 127 || c == '\b') {
                     if (currentLine.length() > 0) {
                         currentLine.setLength(currentLine.length() - 1);
-                        // Move cursor back, overwrite char with space, move cursor back again
                         System.out.print("\b \b");
                         System.out.flush();
                     }
