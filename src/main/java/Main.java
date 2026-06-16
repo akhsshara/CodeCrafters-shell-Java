@@ -33,20 +33,31 @@ public class Main {
                 String currentDir = System.getProperty("user.dir");
                 System.out.println(currentDir);
             }
-            // Handle the "cd" builtin (Both Absolute and Relative Paths)
+            // Handle the "cd" builtin
             else if (command.equals("cd")) {
                 if (splitInput.length > 1) {
                     String path = splitInput[1];
-                    File targetDir = new File(path);
-                    
-                    // If the path is relative, resolve it against the current working directory
-                    if (!targetDir.isAbsolute()) {
-                        targetDir = new File(System.getProperty("user.dir"), path);
+                    File targetDir;
+
+                    // Handle the ~ character for home directory
+                    if (path.equals("~")) {
+                        String homeDir = System.getenv("HOME");
+                        if (homeDir != null) {
+                            targetDir = new File(homeDir);
+                        } else {
+                            System.out.println("cd: HOME not set");
+                            continue;
+                        }
+                    } else {
+                        targetDir = new File(path);
+                        // If the path is relative, resolve it against the current working directory
+                        if (!targetDir.isAbsolute()) {
+                            targetDir = new File(System.getProperty("user.dir"), path);
+                        }
                     }
                     
                     // Verify if the directory exists and is a valid directory
                     if (targetDir.exists() && targetDir.isDirectory()) {
-                        // Use getCanonicalPath() to resolve and clean up "." and ".."
                         System.setProperty("user.dir", targetDir.getCanonicalPath());
                     } else {
                         System.out.println("cd: " + path + ": No such file or directory");
