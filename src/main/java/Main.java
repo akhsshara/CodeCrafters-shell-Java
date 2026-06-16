@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,6 +27,7 @@ public class Main {
             // Check for redirection operators
             String stdoutRedirectFile = null;
             String stderrRedirectFile = null;
+            boolean appendStdout = false;
             int redirectIndex = -1;
 
             for (int i = 0; i < argsList.size(); i++) {
@@ -33,6 +35,14 @@ public class Main {
                 if (arg.equals(">") || arg.equals("1>")) {
                     if (i + 1 < argsList.size()) {
                         stdoutRedirectFile = argsList.get(i + 1);
+                        appendStdout = false;
+                        redirectIndex = i;
+                        break;
+                    }
+                } else if (arg.equals(">>") || arg.equals("1>>")) {
+                    if (i + 1 < argsList.size()) {
+                        stdoutRedirectFile = argsList.get(i + 1);
+                        appendStdout = true;
                         redirectIndex = i;
                         break;
                     }
@@ -67,7 +77,8 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                System.setOut(new PrintStream(file));
+                // Setting append flag based on operator (>> vs >)
+                System.setOut(new PrintStream(new FileOutputStream(file, appendStdout)));
             }
 
             // Apply stderr redirection if present
@@ -76,7 +87,7 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                System.setErr(new PrintStream(file));
+                System.setErr(new PrintStream(new FileOutputStream(file, false)));
             }
 
             try {
@@ -155,7 +166,7 @@ public class Main {
                         
                         // Handle standard output destination for the child process
                         if (stdoutRedirectFile != null) {
-                            pb.redirectOutput(new File(stdoutRedirectFile));
+                            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)));
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
