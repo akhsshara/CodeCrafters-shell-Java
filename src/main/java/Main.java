@@ -127,8 +127,8 @@ public class Main {
                     } 
                     // --- SCENARIO B: Argument Autocompletion (Check for Custom Completers first) ---
                     else {
-                        int firstSpaceIdx = currentInput.indexOf(' ');
-                        String baseCommand = currentInput.substring(0, firstSpaceIdx);
+                        List<String> parsedTokens = parseArguments(currentInput);
+                        String baseCommand = parsedTokens.isEmpty() ? "" : parsedTokens.get(0);
                         
                         int lastSpaceIdx = currentInput.lastIndexOf(' ');
                         String filePrefix = currentInput.substring(lastSpaceIdx + 1);
@@ -136,16 +136,22 @@ public class Main {
                         TreeSet<String> fileCandidates = new TreeSet<>();
                         boolean isCustomCompleter = false;
 
-                        // Support basic flag suggestions for the "complete" command itself
-                        if (baseCommand.equals("complete") && filePrefix.startsWith("-")) {
+                        // Support basic flag suggestions for the "complete" command itself safely
+                        if (baseCommand.equals("complete") && filePrefix.startsWith("-") && parsedTokens.size() <= 2) {
                             if ("-c".startsWith(filePrefix)) fileCandidates.add("-c");
                             if ("-p".startsWith(filePrefix)) fileCandidates.add("-p");
                         }
 
-                        // Check if a programmable completion script is registered for this command
-                        if (fileCandidates.isEmpty() && customCompleters.containsKey(baseCommand)) {
+                        // Determine the targeted command name contextual context for custom autocomplete triggers
+                        String targetContextCommand = baseCommand;
+                        if (parsedTokens.size() > 1 && !baseCommand.equals("complete")) {
+                            targetContextCommand = baseCommand;
+                        }
+
+                        // Check if a programmable completion script is registered for this command context
+                        if (fileCandidates.isEmpty() && customCompleters.containsKey(targetContextCommand)) {
                             isCustomCompleter = true;
-                            String completerScript = customCompleters.get(baseCommand);
+                            String completerScript = customCompleters.get(targetContextCommand);
                             try {
                                 ProcessBuilder pb = new ProcessBuilder(completerScript, filePrefix);
                                 Process process = pb.start();
@@ -384,7 +390,12 @@ public class Main {
                     else if (commandArgs.size() >= 3 && commandArgs.get(1).equals("-p")) {
                         String targetCmd = commandArgs.get(2);
                         if (customCompleters.containsKey(targetCmd)) {
-                            System.out.println("complete -C '" + customCompleters.get(targetCmd) + "' " + targetCmd);
+                            String rawPath = customCompleters.get(targetCmd);
+                            // Strip existing wrapping quotes if user accidentally typed them twice
+                            if (rawPath.startsWith("'") && rawPath.endsWith("'") && rawPath.length() > 1) {
+                                rawPath = rawPath.substring(1, rawPath.length() - 1);
+                            }
+                            System.out.println("complete -C '" + rawPath + "' " + targetCmd);
                         } else {
                             System.out.println("complete: " + targetCmd + ": no completion specification");
                         }
