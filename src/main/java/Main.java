@@ -151,29 +151,29 @@ public class Main {
                             isCustomCompleter = true;
                             String completerScript = customCompleters.get(targetContextCommand);
                             
-                            // Stage 7 Requirement: Construct the exact three context args for the script execution environment
                             String currentWord = filePrefix;
                             String precedingWord = "";
                             
-                            // If user typed 'git checkout ', the parsedTokens has ['git', 'checkout'] and filePrefix is empty ''
-                            // If user typed 'git checkout m', the parsedTokens has ['git', 'checkout', 'm'] and filePrefix is 'm'
                             if (parsedTokens.size() >= 2) {
                                 if (currentInput.endsWith(" ")) {
-                                    // Current token is empty, preceding word is the last token in the array list
                                     precedingWord = parsedTokens.get(parsedTokens.size() - 1);
                                 } else {
-                                    // Current token is partial text, preceding word is the second to last token
                                     if (parsedTokens.size() >= 3) {
                                         precedingWord = parsedTokens.get(parsedTokens.size() - 2);
                                     } else {
-                                        precedingWord = baseCommand; // If only base command and partial text exist
+                                        precedingWord = baseCommand;
                                     }
                                 }
                             }
 
                             try {
-                                // Pass: scriptPath, baseCommand, currentWord, precedingWord
                                 ProcessBuilder pb = new ProcessBuilder(completerScript, targetContextCommand, currentWord, precedingWord);
+                                
+                                // Stage #NR7 Requirement: Dynamically populate COMP_LINE and COMP_POINT environment context variables
+                                Map<String, String> env = pb.environment();
+                                env.put("COMP_LINE", currentInput);
+                                env.put("COMP_POINT", String.valueOf(currentInput.length()));
+                                
                                 Process process = pb.start();
                                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                                     String line;
