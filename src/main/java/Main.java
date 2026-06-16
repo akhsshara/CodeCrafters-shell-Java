@@ -252,7 +252,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(filePrefix.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.out.flush();
+                                    System.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -371,88 +371,109 @@ public class Main {
 
             String command = commandArgs.get(0);
 
-            // Handle "jobs" builtin immediately
-            if (command.equals("jobs")) {
-                TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
-                for (int jobId : sortedJobIds) {
-                    Job job = activeJobs.get(jobId);
-                    if (job != null && job.process.isAlive()) {
-                        System.out.println("[" + job.id + "] " + job.pid + " Running " + job.command);
-                    }
-                }
-                continue;
+            // Set up appropriate outputs streams for builtins to support stdout/stderr redirection
+            PrintStream outStream = System.out;
+            PrintStream errStream = System.err;
+            FileOutputStream outFos = null;
+            FileOutputStream errFos = null;
+
+            if (stdoutRedirectFile != null) {
+                outFos = new FileOutputStream(stdoutRedirectFile, appendStdout);
+                outStream = new PrintStream(outFos);
+            }
+            if (stderrRedirectFile != null) {
+                errFos = new FileOutputStream(stderrRedirectFile, appendStderr);
+                errStream = new PrintStream(errFos);
             }
 
-            // Handle other builtins (exit, echo, pwd, complete, cd, type)
-            if (command.equals("exit")) {
-                break;
-            } else if (command.equals("echo")) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 1; i < commandArgs.size(); i++) {
-                    sb.append(commandArgs.get(i));
-                    if (i < commandArgs.size() - 1) sb.append(" ");
-                }
-                System.out.println(sb.toString());
-                continue;
-            } else if (command.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
-                continue;
-            } else if (command.equals("cd")) {
-                if (commandArgs.size() > 1) {
-                    String path = commandArgs.get(1);
-                    File targetDir = path.equals("~") ? new File(System.getenv("HOME")) : new File(path);
-                    if (!targetDir.isAbsolute()) {
-                        targetDir = new File(System.getProperty("user.dir"), path);
-                    }
-                    if (targetDir.exists() && targetDir.isDirectory()) {
-                        System.setProperty("user.dir", targetDir.getCanonicalPath());
-                    } else {
-                        System.err.println("cd: " + path + ": No such file or directory");
-                    }
-                }
-                continue;
-            } else if (command.equals("type")) {
-                if (commandArgs.size() > 1) {
-                    String commandToCheck = commandArgs.get(1);
-                    if (builtins.contains(commandToCheck)) {
-                        System.out.println(commandToCheck + " is a shell builtin");
-                    } else {
-                        String executablePath = findInPath(commandToCheck);
-                        if (executablePath != null) {
-                            System.out.println(commandToCheck + " is " + executablePath);
-                        } else {
-                            System.err.println(commandToCheck + ": not found");
+            try {
+                // Handle "jobs" builtin immediately
+                if (command.equals("jobs")) {
+                    TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
+                    for (int jobId : sortedJobIds) {
+                        Job job = activeJobs.get(jobId);
+                        if (job != null && job.process.isAlive()) {
+                            outStream.println("[" + job.id + "] " + job.pid + " Running " + job.command);
                         }
                     }
-                }
-                continue;
-            } else if (command.equals("complete")) {
-                List<String> cleanParams = new ArrayList<>();
-                boolean registrationFlagFound = false;
-                boolean displayFlagFound = false;
-                boolean removeFlagFound = false;
-
-                for (int i = 1; i < commandArgs.size(); i++) {
-                    String param = commandArgs.get(i);
-                    if (param.equals("-c") || param.equals("-C")) registrationFlagFound = true;
-                    else if (param.equals("-p")) displayFlagFound = true;
-                    else if (param.equals("-r")) removeFlagFound = true;
-                    else cleanParams.add(param);
+                    continue;
                 }
 
-                if (removeFlagFound && cleanParams.size() >= 1) {
-                    customCompleters.remove(cleanParams.get(0));
-                } else if (registrationFlagFound && cleanParams.size() >= 2) {
-                    customCompleters.put(cleanParams.get(1), cleanParams.get(0));
-                } else if (displayFlagFound && cleanParams.size() >= 1) {
-                    String targetCmd = cleanParams.get(0);
-                    if (customCompleters.containsKey(targetCmd)) {
-                        System.out.println("complete -C '" + customCompleters.get(targetCmd) + "' " + targetCmd);
-                    } else {
-                        System.out.println("complete: " + targetCmd + ": no completion specification");
+                // Handle other builtins (exit, echo, pwd, complete, cd, type)
+                if (command.equals("exit")) {
+                    break;
+                } else if (command.equals("echo")) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 1; i < commandArgs.size(); i++) {
+                        sb.append(commandArgs.get(i));
+                        if (i < commandArgs.size() - 1) sb.append(" ");
                     }
+                    outStream.println(sb.toString());
+                    continue;
+                } else if (command.equals("pwd")) {
+                    outStream.println(System.getProperty("user.dir"));
+                    continue;
+                } else if (command.equals("cd")) {
+                    if (commandArgs.size() > 1) {
+                        String path = commandArgs.get(1);
+                        File targetDir = path.equals("~") ? new File(System.getenv("HOME")) : new File(path);
+                        if (!targetDir.isAbsolute()) {
+                            targetDir = new File(System.getProperty("user.dir"), path);
+                        }
+                        if (targetDir.exists() && targetDir.isDirectory()) {
+                            System.setProperty("user.dir", targetDir.getCanonicalPath());
+                        } else {
+                            errStream.println("cd: " + path + ": No such file or directory");
+                        }
+                    }
+                    continue;
+                } else if (command.equals("type")) {
+                    if (commandArgs.size() > 1) {
+                        String commandToCheck = commandArgs.get(1);
+                        if (builtins.contains(commandToCheck)) {
+                            outStream.println(commandToCheck + " is a shell builtin");
+                        } else {
+                            String executablePath = findInPath(commandToCheck);
+                            if (executablePath != null) {
+                                outStream.println(commandToCheck + " is " + executablePath);
+                            } else {
+                                errStream.println(commandToCheck + ": not found");
+                            }
+                        }
+                    }
+                    continue;
+                } else if (command.equals("complete")) {
+                    List<String> cleanParams = new ArrayList<>();
+                    boolean registrationFlagFound = false;
+                    boolean displayFlagFound = false;
+                    boolean removeFlagFound = false;
+
+                    for (int i = 1; i < commandArgs.size(); i++) {
+                        String param = commandArgs.get(i);
+                        if (param.equals("-c") || param.equals("-C")) registrationFlagFound = true;
+                        else if (param.equals("-p")) displayFlagFound = true;
+                        else if (param.equals("-r")) removeFlagFound = true;
+                        else cleanParams.add(param);
+                    }
+
+                    if (removeFlagFound && cleanParams.size() >= 1) {
+                        customCompleters.remove(cleanParams.get(0));
+                    } else if (registrationFlagFound && cleanParams.size() >= 2) {
+                        customCompleters.put(cleanParams.get(1), cleanParams.get(0));
+                    } else if (displayFlagFound && cleanParams.size() >= 1) {
+                        String targetCmd = cleanParams.get(0);
+                        if (customCompleters.containsKey(targetCmd)) {
+                            outStream.println("complete -C '" + customCompleters.get(targetCmd) + "' " + targetCmd);
+                        } else {
+                            outStream.println("complete: " + targetCmd + ": no completion specification");
+                        }
+                    }
+                    continue;
                 }
-                continue;
+            } finally {
+                // Ensure streams are cleaned up safely right after builtin runs
+                if (outFos != null) outFos.close();
+                if (errFos != null) errFos.close();
             }
 
             // Handle running external programs (Foreground or Background)
@@ -475,7 +496,7 @@ public class Main {
                     activeJobs.put(jobId, job);
                     
                     System.out.println("[" + jobId + "] " + pid);
-                    System.out.flush(); // Fixed line 255 cleanly to System.out.flush()
+                    System.out.flush();
 
                     Thread bgThread = new Thread(() -> {
                         try {
