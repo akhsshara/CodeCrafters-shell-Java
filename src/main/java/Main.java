@@ -23,21 +23,29 @@ public class Main {
                 continue;
             }
 
-            // Check for stdout redirection (> or 1>)
-            String redirectFile = null;
+            // Check for redirection operators
+            String stdoutRedirectFile = null;
+            String stderrRedirectFile = null;
             int redirectIndex = -1;
+
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
                 if (arg.equals(">") || arg.equals("1>")) {
                     if (i + 1 < argsList.size()) {
-                        redirectFile = argsList.get(i + 1);
+                        stdoutRedirectFile = argsList.get(i + 1);
+                        redirectIndex = i;
+                        break;
+                    }
+                } else if (arg.equals("2>")) {
+                    if (i + 1 < argsList.size()) {
+                        stderrRedirectFile = argsList.get(i + 1);
                         redirectIndex = i;
                         break;
                     }
                 }
             }
 
-            // If redirection is found, slice the arguments to remove the operator and file name
+            // Slice the arguments to isolate the command and its raw arguments
             List<String> commandArgs = argsList;
             if (redirectIndex != -1) {
                 commandArgs = new ArrayList<>(argsList.subList(0, redirectIndex));
@@ -49,16 +57,26 @@ public class Main {
 
             String command = commandArgs.get(0);
 
-            // Save original stdout to restore it later
+            // Save original streams to restore them later
             PrintStream originalOut = System.out;
-            if (redirectFile != null) {
-                File file = new File(redirectFile);
-                // Ensure parent directories exist
+            PrintStream originalErr = System.err;
+
+            // Apply stdout redirection if present
+            if (stdoutRedirectFile != null) {
+                File file = new File(stdoutRedirectFile);
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                PrintStream fileOut = new PrintStream(file);
-                System.setOut(fileOut);
+                System.setOut(new PrintStream(file));
+            }
+
+            // Apply stderr redirection if present
+            if (stderrRedirectFile != null) {
+                File file = new File(stderrRedirectFile);
+                if (file.getParentFile() != null) {
+                    file.getParentFile().mkdirs();
+                }
+                System.setErr(new PrintStream(file));
             }
 
             try {
@@ -93,7 +111,7 @@ public class Main {
                             if (homeDir != null) {
                                 targetDir = new File(homeDir);
                             } else {
-                                System.out.println("cd: HOME not set");
+                                System.err.println("cd: HOME not set");
                                 continue;
                             }
                         } else {
@@ -106,7 +124,7 @@ public class Main {
                         if (targetDir.exists() && targetDir.isDirectory()) {
                             System.setProperty("user.dir", targetDir.getCanonicalPath());
                         } else {
-                            System.out.println("cd: " + path + ": No such file or directory");
+                            System.err.println("cd: " + path + ": No such file or directory");
                         }
                     }
                 }
@@ -124,7 +142,7 @@ public class Main {
                             if (executablePath != null) {
                                 System.out.println(commandToCheck + " is " + executablePath);
                             } else {
-                                System.out.println(commandToCheck + ": not found");
+                                System.err.println(commandToCheck + ": not found");
                             }
                         }
                     }
@@ -135,25 +153,35 @@ public class Main {
                     if (executablePath != null) {
                         ProcessBuilder pb = new ProcessBuilder(commandArgs);
                         
-                        // If redirecting, tell ProcessBuilder to pipe output to the file instead of INHERIT
-                        if (redirectFile != null) {
-                            pb.redirectOutput(new File(redirectFile));
+                        // Handle standard output destination for the child process
+                        if (stdoutRedirectFile != null) {
+                            pb.redirectOutput(new File(stdoutRedirectFile));
                         } else {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
-                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                        // Handle standard error destination for the child process
+                        if (stderrRedirectFile != null) {
+                            pb.redirectError(new File(stderrRedirectFile));
+                        } else {
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        }
                         
                         Process process = pb.start();
                         process.waitFor();
                     } else {
-                        System.out.println(command + ": command not found");
+                        System.err.println(command + ": command not found");
                     }
                 }
             } finally {
-                // Always restore stdout and close the file stream if opened
-                if (redirectFile != null) {
-                    System.out.close(); // Fixed typo here
+                // Restore streams and release file hooks smoothly
+                if (stdoutRedirectFile != null) {
+                    System.out.close();
                     System.setOut(originalOut);
+                }
+                if (stderrRedirectFile != null) {
+                    System.err.close();
+                    System.setErr(originalErr);
                 }
             }
         }
