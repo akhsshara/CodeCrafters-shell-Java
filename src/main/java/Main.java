@@ -76,7 +76,7 @@ public class Main {
                     
                     if (currentInput.isEmpty()) {
                         System.out.print("\u0007");
-                        System.out.flush();
+                        System.out.flush(); // Corrected from System.flush()
                         tabCount = 0;
                         continue;
                     }
@@ -123,7 +123,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(currentInput.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.flush();
+                                    System.out.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
