@@ -1,16 +1,23 @@
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 public class Main {
+    // Map to store registered custom autocomplete scripts (Command -> Script Path)
+    private static final Map<String, String> customCompleters = new HashMap<>();
+
     public static void main(String[] args) throws Exception {
         // List of builtins available for autocompletion
-        List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type");
+        List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete");
 
         // Set the terminal to raw mode to read characters instantly without waiting for Enter
         setTerminalRawMode();
@@ -39,7 +46,7 @@ public class Main {
                     tabCount = 0; // Reset tab tracking
                     break;
                 }
-                // Handle Tab key (Autocompletion / File Completion)
+                // Handle Tab key (Autocompletion / File Completion / Programmable Completion)
                 else if (c == '\t') {
                     tabCount++;
                     String currentInput = currentLine.toString();
@@ -51,7 +58,7 @@ public class Main {
                         continue;
                     }
 
-                    // --- SCENARIO A: Command Name Autocompletion (No spaces) ---
+                    // --- SCENARIO A: Command Name Autocompletion (First Token, no spaces) ---
                     if (!currentInput.contains(" ")) {
                         TreeSet<String> candidates = new TreeSet<>();
                         
@@ -94,7 +101,7 @@ public class Main {
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
                                     System.out.flush();
-                                    tabCount = 0;
+                                    tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
                                         System.out.print("\u0007");
@@ -118,34 +125,59 @@ public class Main {
                             tabCount = 0;
                         }
                     } 
-                    // --- SCENARIO B: Argument / Filename Autocompletion (Contains spaces) ---
+                    // --- SCENARIO B: Argument Autocompletion (Check for Custom Completers first) ---
                     else {
-                        // Isolate the full raw argument being typed
+                        int firstSpaceIdx = currentInput.indexOf(' ');
+                        String baseCommand = currentInput.substring(0, firstSpaceIdx);
+                        
                         int lastSpaceIdx = currentInput.lastIndexOf(' ');
-                        String fullArg = currentInput.substring(lastSpaceIdx + 1);
+                        String filePrefix = currentInput.substring(lastSpaceIdx + 1);
 
-                        // Separate the path string from the actual partial filename prefix
-                        String pathPrefix = "";
-                        String filePrefix = fullArg;
-                        int lastSlashIdx = fullArg.lastIndexOf('/');
-                        if (lastSlashIdx != -1) {
-                            pathPrefix = fullArg.substring(0, lastSlashIdx + 1);
-                            filePrefix = fullArg.substring(lastSlashIdx + 1);
-                        }
-
-                        // Target the requested directory path cleanly
-                        File targetDir = new File(System.getProperty("user.dir"));
-                        if (!pathPrefix.isEmpty()) {
-                            targetDir = new File(targetDir, pathPrefix);
-                        }
-
-                        File[] files = targetDir.listFiles();
                         TreeSet<String> fileCandidates = new TreeSet<>();
+                        boolean isCustomCompleter = false;
 
-                        if (files != null) {
-                            for (File file : files) {
-                                if (file.getName().startsWith(filePrefix)) {
-                                    fileCandidates.add(file.getName());
+                        // Check if a programmable completion script is registered for this command
+                        if (customCompleters.containsKey(baseCommand)) {
+                            isCustomCompleter = true;
+                            String completerScript = customCompleters.get(baseCommand);
+                            try {
+                                ProcessBuilder pb = new ProcessBuilder(completerScript, filePrefix);
+                                Process process = pb.start();
+                                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                                    String line;
+                                    while ((line = reader.readLine()) != null) {
+                                        if (!line.trim().isEmpty()) {
+                                            fileCandidates.add(line.trim());
+                                        }
+                                    }
+                                }
+                                process.waitFor();
+                            } catch (Exception e) {
+                                // Fallback safely if script execution fails
+                            }
+                        }
+
+                        File targetDir = null;
+                        // Fallback to local file discovery if no custom completer handles it
+                        if (!isCustomCompleter) {
+                            String pathPrefix = "";
+                            if (filePrefix.contains("/")) {
+                                int lastSlashIdx = filePrefix.lastIndexOf('/');
+                                pathPrefix = filePrefix.substring(0, lastSlashIdx + 1);
+                                filePrefix = filePrefix.substring(lastSlashIdx + 1);
+                            }
+
+                            targetDir = new File(System.getProperty("user.dir"));
+                            if (!pathPrefix.isEmpty()) {
+                                targetDir = new File(targetDir, pathPrefix);
+                            }
+
+                            File[] files = targetDir.listFiles();
+                            if (files != null) {
+                                for (File file : files) {
+                                    if (file.getName().startsWith(filePrefix)) {
+                                        fileCandidates.add(file.getName());
+                                    }
                                 }
                             }
                         }
@@ -155,9 +187,12 @@ public class Main {
                                 String match = fileCandidates.first();
                                 String remainder = match.substring(filePrefix.length());
                                 
-                                // Check if it's a directory to set the correct trailing separator
-                                File matchedFile = new File(targetDir, match);
-                                remainder += matchedFile.isDirectory() ? "/" : " ";
+                                if (!isCustomCompleter && targetDir != null) {
+                                    File matchedFile = new File(targetDir, match);
+                                    remainder += matchedFile.isDirectory() ? "/" : " ";
+                                } else {
+                                    remainder += " ";
+                                }
                                 
                                 currentLine.append(remainder);
                                 System.out.print(remainder);
@@ -171,7 +206,7 @@ public class Main {
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
                                     System.out.flush();
-                                    tabCount = 0;
+                                    tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
                                         System.out.print("\u0007");
@@ -180,8 +215,12 @@ public class Main {
                                         System.out.print("\r\n");
                                         StringBuilder optionsBuilder = new StringBuilder();
                                         for (String candidate : fileCandidates) {
-                                            File checkDir = new File(targetDir, candidate);
-                                            optionsBuilder.append(candidate).append(checkDir.isDirectory() ? "/ " : "  ");
+                                            if (!isCustomCompleter && targetDir != null) {
+                                                File checkDir = new File(targetDir, candidate);
+                                                optionsBuilder.append(candidate).append(checkDir.isDirectory() ? "/ " : "  ");
+                                            } else {
+                                                optionsBuilder.append(candidate).append("  ");
+                                            }
                                         }
                                         System.out.println(optionsBuilder.toString().stripTrailing());
                                         System.out.print("$ " + currentLine.toString());
@@ -328,6 +367,14 @@ public class Main {
                     String currentDir = System.getProperty("user.dir");
                     System.out.println(currentDir);
                 }
+                // Handle the "complete" builtin command
+                else if (command.equals("complete")) {
+                    if (commandArgs.size() >= 4 && commandArgs.get(1).equals("-c")) {
+                        String scriptPath = commandArgs.get(2);
+                        String targetCmd = commandArgs.get(3);
+                        customCompleters.put(targetCmd, scriptPath);
+                    }
+                }
                 // Handle the "cd" builtin
                 else if (command.equals("cd")) {
                     if (commandArgs.size() > 1) {
@@ -363,7 +410,7 @@ public class Main {
                         
                         if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || 
                             commandToCheck.equals("type") || commandToCheck.equals("pwd") || 
-                            commandToCheck.equals("cd")) {
+                            commandToCheck.equals("cd") || commandToCheck.equals("complete")) {
                             System.out.println(commandToCheck + " is a shell builtin");
                         } else {
                             String executablePath = findInPath(commandToCheck);
