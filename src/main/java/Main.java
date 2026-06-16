@@ -267,13 +267,18 @@ public class Main {
             PrintStream originalOut = System.out;
             PrintStream originalErr = System.err;
 
+            // Maintain references to active redirection wrappers so we can close them explicitly
+            PrintStream customOut = null;
+            PrintStream customErr = null;
+
             // Apply stdout redirection if present
             if (stdoutRedirectFile != null) {
                 File file = new File(stdoutRedirectFile);
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                System.setOut(new PrintStream(new FileOutputStream(file, appendStdout)));
+                customOut = new PrintStream(new FileOutputStream(file, appendStdout));
+                System.setOut(customOut);
             }
 
             // Apply stderr redirection if present
@@ -282,7 +287,8 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                System.setErr(new PrintStream(new FileOutputStream(file, appendStderr)));
+                customErr = new PrintStream(new FileOutputStream(file, appendStderr)));
+                System.setErr(customErr);
             }
 
             try {
@@ -386,14 +392,18 @@ public class Main {
                     }
                 }
             } finally {
-                // Restore streams and release file hooks smoothly
+                // Restore streams and safely release underlying custom file buffers
                 if (stdoutRedirectFile != null) {
-                    System.close();
                     System.setOut(originalOut);
+                    if (customOut != null) {
+                        customOut.close();
+                    }
                 }
                 if (stderrRedirectFile != null) {
-                    System.err.close();
                     System.setErr(originalErr);
+                    if (customErr != null) {
+                        customErr.close();
+                    }
                 }
             }
         }
