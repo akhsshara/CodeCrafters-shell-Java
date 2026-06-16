@@ -2,14 +2,23 @@ import java.util.Scanner;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        // ప్రాంప్ట్ ప్రింట్ చేస్తుంది ($ )
-        System.out.print("$ ");
-
-        // యూజర్ ఇచ్చిన ఇన్‌పుట్‌ను రీడ్ చేయడానికి Scanner
         Scanner scanner = new Scanner(System.in);
-        String input = scanner.nextLine();
 
-        // {command}: command not found అని ప్రింట్ చేస్తుంది
-        System.out.println(input + ": command not found");
+        // Infinite loop to keep the REPL running
+        while (true) {
+            // Print the shell prompt
+            System.out.print("$ ");
+
+            // Read user input
+            String input = scanner.nextLine();
+
+            // Skip empty inputs and prompt again
+            if (input.trim().isEmpty()) {
+                continue;
+            }
+
+            // Print the command not found message
+            System.out.println(input + ": command not found");
+        }
     }
 }
