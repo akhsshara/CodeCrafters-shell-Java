@@ -55,7 +55,7 @@ public class Main {
 
                     // Start the process and pipe its output to our shell's stdout
                     ProcessBuilder pb = new ProcessBuilder(commandList);
-                    pb.redirect someOutput(ProcessBuilder.Redirect.INHERIT);
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     
                     Process process = pb.start();
