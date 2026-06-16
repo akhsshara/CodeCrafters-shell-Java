@@ -17,6 +17,9 @@ public class Main {
 
         InputStream in = System.in;
         StringBuilder currentLine = new StringBuilder();
+        
+        // Track consecutive tab presses
+        int tabCount = 0;
 
         while (true) {
             System.out.print("$ " + currentLine.toString());
@@ -33,17 +36,18 @@ public class Main {
                 // Handle Enter key (Newline)
                 if (c == '\n' || c == '\r') {
                     System.out.print("\r\n");
+                    tabCount = 0; // Reset tab tracking
                     break;
                 }
-                // Handle Tab key (Autocompletion with Executables)
+                // Handle Tab key (Autocompletion / Multiple Completions)
                 else if (c == '\t') {
+                    tabCount++;
                     String currentInput = currentLine.toString();
                     
                     // ONLY autocomplete if we are still typing the command name (no spaces)
                     if (!currentInput.contains(" ") && !currentInput.isEmpty()) {
                         
                         // Gather all possible completion candidates (Builtins + PATH Executables)
-                        // Using a TreeSet keeps them alphabetically sorted
                         TreeSet<String> candidates = new TreeSet<>();
                         
                         // Add builtins that match
@@ -73,31 +77,52 @@ public class Main {
                         }
 
                         if (!candidates.isEmpty()) {
-                            // If there is exactly one distinct match, autocomplete it completely
+                            // Unique single match case
                             if (candidates.size() == 1) {
                                 String completed = candidates.first();
                                 String remainder = completed.substring(currentInput.length()) + " ";
                                 currentLine.append(remainder);
                                 System.out.print(remainder);
                                 System.out.flush();
-                            } else {
-                                // Stage requirement fallback: if there are multiple matches, don't fill anything yet
-                                System.out.print("\u0007");
-                                System.out.flush();
+                                tabCount = 0; // Reset since completion succeeded
+                            } 
+                            // Multiple matches case
+                            else {
+                                if (tabCount == 1) {
+                                    // First TAB: Ring the bell
+                                    System.out.print("\u0007");
+                                    System.out.flush();
+                                } else if (tabCount >= 2) {
+                                    // Second TAB: Display options alphabetically separated by double spaces
+                                    System.out.print("\r\n");
+                                    StringBuilder optionsBuilder = new StringBuilder();
+                                    for (String candidate : candidates) {
+                                        optionsBuilder.append(candidate).append("  ");
+                                    }
+                                    System.out.println(optionsBuilder.toString().trim());
+                                    
+                                    // Print the prompt and restore current text on a new line
+                                    System.out.print("$ " + currentInput);
+                                    System.out.flush();
+                                    tabCount = 0; // Reset tracking state after display
+                                }
                             }
                         } else {
                             // Ring a bell if no matches are found
                             System.out.print("\u0007");
                             System.out.flush();
+                            tabCount = 0;
                         }
                     } else {
                         // Ring a bell if it contains spaces or is empty
                         System.out.print("\u0007");
                         System.out.flush();
+                        tabCount = 0;
                     }
                 }
                 // Handle Backspace
                 else if (c == 127 || c == '\b') {
+                    tabCount = 0; // Reset tab tracking
                     if (currentLine.length() > 0) {
                         currentLine.setLength(currentLine.length() - 1);
                         System.out.print("\b \b");
@@ -106,6 +131,7 @@ public class Main {
                 }
                 // Handle standard text input
                 else {
+                    tabCount = 0; // Reset tab tracking
                     currentLine.append(c);
                     System.out.print(c);
                     System.out.flush();
