@@ -123,7 +123,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(currentInput.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.flush();
+                                    System.out.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -252,7 +252,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(filePrefix.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.flush();
+                                    System.out.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -480,6 +480,7 @@ public class Main {
                             activeJobs.put(jobId, job);
                             
                             System.out.println("[" + jobId + "] " + pid);
+                            System.out.flush(); // Corrected from System.flush()
                             process.waitFor();
                         } catch (Exception e) {}
                     });
