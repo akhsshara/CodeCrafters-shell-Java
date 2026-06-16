@@ -16,7 +16,7 @@ public class Main {
                 continue;
             }
 
-            // Parse the command line into arguments supporting single quotes
+            // Parse the command line into arguments supporting single and double quotes
             List<String> argsList = parseArguments(input);
             if (argsList.isEmpty()) {
                 continue;
@@ -109,30 +109,41 @@ public class Main {
         }
     }
 
-    // Helper method to split input handling single quotes correctly
+    // Advanced parser to handle unquoted text, single quotes, and double quotes with concatenation
     private static List<String> parseArguments(String input) {
         List<String> list = new ArrayList<>();
         StringBuilder currentArg = new StringBuilder();
-        boolean inQuotes = false;
-        boolean hasContent = false;
+        
+        boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
+        boolean hasContent = false; // Tracks if we parsed any token component
 
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            if (c == '\'') {
-                inQuotes = !inQuotes;
-                hasContent = true; // Marks that we saw quotes (handles empty string '')
-            } else if (c == ' ' && !inQuotes) {
+            if (c == '\'' && !inDoubleQuotes) {
+                // Toggle single quotes state
+                inSingleQuotes = !inSingleQuotes;
+                hasContent = true; 
+            } else if (c == '"' && !inSingleQuotes) {
+                // Toggle double quotes state
+                inDoubleQuotes = !inDoubleQuotes;
+                hasContent = true;
+            } else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
+                // Space outside any quotes terminates the current argument
                 if (currentArg.length() > 0 || hasContent) {
                     list.add(currentArg.toString());
                     currentArg.setLength(0);
                     hasContent = false;
                 }
             } else {
+                // Literal character inside quotes or regular unquoted character
                 currentArg.append(c);
+                hasContent = true;
             }
         }
 
+        // Add the last argument if it exists
         if (currentArg.length() > 0 || hasContent) {
             list.add(currentArg.toString());
         }
