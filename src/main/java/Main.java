@@ -1,5 +1,4 @@
 import java.io.File;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -29,11 +28,17 @@ public class Main {
             else if (command.equals("echo")) {
                 System.out.println(input.substring(5));
             } 
+            // Handle the "pwd" builtin
+            else if (command.equals("pwd")) {
+                // Get and print the current working directory
+                String currentDir = System.getProperty("user.dir");
+                System.out.println(currentDir);
+            }
             // Handle the "type" builtin
             else if (command.equals("type")) {
                 String commandToCheck = input.substring(5).trim();
                 
-                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type")) {
+                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd")) {
                     System.out.println(commandToCheck + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(commandToCheck);
@@ -48,12 +53,10 @@ public class Main {
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    // Prepare the full command line arguments for ProcessBuilder
                     List<String> commandList = new ArrayList<>();
-                    commandList.add(command); // Use the base command name instead of full path to match expected test output
+                    commandList.add(command); 
                     commandList.addAll(Arrays.asList(splitInput).subList(1, splitInput.length));
 
-                    // Start the process and pipe its output to our shell's stdout
                     ProcessBuilder pb = new ProcessBuilder(commandList);
                     pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
