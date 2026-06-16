@@ -1,18 +1,83 @@
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Scanner;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        Scanner scanner = new Scanner(System.in);
+        // List of builtins available for autocompletion
+        List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type");
+
+        // Set the terminal to raw mode to read characters instantly without waiting for Enter
+        setTerminalRawMode();
+
+        InputStream in = System.in;
+        StringBuilder currentLine = new StringBuilder();
 
         while (true) {
-            System.out.print("$ ");
-            String input = scanner.nextLine();
+            System.out.print("$ " + currentLine.toString());
+            System.out.flush();
+
+            while (true) {
+                int readByte = in.read();
+                if (readByte == -1) {
+                    break;
+                }
+
+                char c = (char) readByte;
+
+                // Handle Enter key (Newline)
+                if (c == '\n' || c == '\r') {
+                    System.out.print("\r\n");
+                    break;
+                }
+                // Handle Tab key (Autocompletion)
+                else if (c == '\t') {
+                    String currentInput = currentLine.toString();
+                    String completed = null;
+
+                    // Check if current input matches the start of any builtin
+                    for (String builtin : builtins) {
+                        if (!currentInput.isEmpty() && builtin.startsWith(currentInput)) {
+                            completed = builtin;
+                            break;
+                        }
+                    }
+
+                    if (completed != null) {
+                        // Calculate what needs to be appended, plus a trailing space
+                        String remainder = completed.substring(currentInput.length()) + " ";
+                        currentLine.append(remainder);
+                        System.out.print(remainder);
+                        System.out.flush();
+                    } else {
+                        // Optional: Trigger a terminal bell if no match is found
+                        System.out.print("\u0007");
+                        System.out.flush();
+                    }
+                }
+                // Handle Backspace
+                else if (c == 127 || c == '\b') {
+                    if (currentLine.length() > 0) {
+                        currentLine.setLength(currentLine.length() - 1);
+                        // Move cursor back, overwrite char with space, move cursor back again
+                        System.out.print("\b \b");
+                        System.out.flush();
+                    }
+                }
+                // Handle standard text input
+                else {
+                    currentLine.append(c);
+                    System.out.print(c);
+                    System.out.flush();
+                }
+            }
+
+            String input = currentLine.toString();
+            currentLine.setLength(0); // Reset buffer for the next loop execution
 
             if (input.trim().isEmpty()) {
                 continue;
@@ -50,7 +115,6 @@ public class Main {
                 } else if (arg.equals("2>")) {
                     if (i + 1 < argsList.size()) {
                         stderrRedirectFile = argsList.get(i + 1);
-                        appendStderr = false;
                         redirectIndex = i;
                         break;
                     }
@@ -172,7 +236,6 @@ public class Main {
                     if (executablePath != null) {
                         ProcessBuilder pb = new ProcessBuilder(commandArgs);
                         
-                        // Handle standard output destination for the child process
                         if (stdoutRedirectFile != null) {
                             if (appendStdout) {
                                 pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)));
@@ -183,7 +246,6 @@ public class Main {
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
 
-                        // Handle standard error destination for the child process
                         if (stderrRedirectFile != null) {
                             if (appendStderr) {
                                 pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)));
@@ -211,6 +273,16 @@ public class Main {
                     System.setErr(originalErr);
                 }
             }
+        }
+    }
+
+    // Configures POSIX terminal raw mode using the stty shell invocation
+    private static void setTerminalRawMode() {
+        try {
+            String[] cmd = {"/bin/sh", "-c", "stty -icanon -echo min 1 < /dev/tty"};
+            Runtime.getRuntime().exec(cmd).waitFor();
+        } catch (Exception e) {
+            // Silently absorb exceptions if environment constraints are hit
         }
     }
 
