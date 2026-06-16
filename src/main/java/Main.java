@@ -150,8 +150,30 @@ public class Main {
                         if (fileCandidates.isEmpty() && customCompleters.containsKey(targetContextCommand)) {
                             isCustomCompleter = true;
                             String completerScript = customCompleters.get(targetContextCommand);
+                            
+                            // Stage 7 Requirement: Construct the exact three context args for the script execution environment
+                            String currentWord = filePrefix;
+                            String precedingWord = "";
+                            
+                            // If user typed 'git checkout ', the parsedTokens has ['git', 'checkout'] and filePrefix is empty ''
+                            // If user typed 'git checkout m', the parsedTokens has ['git', 'checkout', 'm'] and filePrefix is 'm'
+                            if (parsedTokens.size() >= 2) {
+                                if (currentInput.endsWith(" ")) {
+                                    // Current token is empty, preceding word is the last token in the array list
+                                    precedingWord = parsedTokens.get(parsedTokens.size() - 1);
+                                } else {
+                                    // Current token is partial text, preceding word is the second to last token
+                                    if (parsedTokens.size() >= 3) {
+                                        precedingWord = parsedTokens.get(parsedTokens.size() - 2);
+                                    } else {
+                                        precedingWord = baseCommand; // If only base command and partial text exist
+                                    }
+                                }
+                            }
+
                             try {
-                                ProcessBuilder pb = new ProcessBuilder(completerScript, filePrefix);
+                                // Pass: scriptPath, baseCommand, currentWord, precedingWord
+                                ProcessBuilder pb = new ProcessBuilder(completerScript, targetContextCommand, currentWord, precedingWord);
                                 Process process = pb.start();
                                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                                     String line;
@@ -379,17 +401,30 @@ public class Main {
                 }
                 // Handle the "complete" builtin command
                 else if (command.equals("complete")) {
-                    if (commandArgs.size() >= 4 && (commandArgs.get(1).equals("-c") || commandArgs.get(1).equals("-C"))) {
-                        String scriptPath = commandArgs.get(2);
-                        String targetCmd = commandArgs.get(3);
+                    List<String> cleanParams = new ArrayList<>();
+                    boolean registrationFlagFound = false;
+                    boolean displayFlagFound = false;
+
+                    for (int i = 1; i < commandArgs.size(); i++) {
+                        String param = commandArgs.get(i);
+                        if (param.equals("-c") || param.equals("-C")) {
+                            registrationFlagFound = true;
+                        } else if (param.equals("-p")) {
+                            displayFlagFound = true;
+                        } else {
+                            cleanParams.add(param);
+                        }
+                    }
+
+                    if (registrationFlagFound && cleanParams.size() >= 2) {
+                        String scriptPath = cleanParams.get(0);
+                        String targetCmd = cleanParams.get(1);
                         customCompleters.put(targetCmd, scriptPath);
                     } 
-                    // Handle printing missing or active specifications (-p flag)
-                    else if (commandArgs.size() >= 3 && commandArgs.get(1).equals("-p")) {
-                        String targetCmd = commandArgs.get(2);
+                    else if (displayFlagFound && cleanParams.size() >= 1) {
+                        String targetCmd = cleanParams.get(0);
                         if (customCompleters.containsKey(targetCmd)) {
                             String rawPath = customCompleters.get(targetCmd);
-                            // Strip existing wrapping quotes if user typed them inside registration arguments
                             if (rawPath.startsWith("'") && rawPath.endsWith("'") && rawPath.length() > 1) {
                                 rawPath = rawPath.substring(1, rawPath.length() - 1);
                             }
