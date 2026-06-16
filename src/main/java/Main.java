@@ -123,7 +123,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(currentInput.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.out.flush();
+                                    System.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
