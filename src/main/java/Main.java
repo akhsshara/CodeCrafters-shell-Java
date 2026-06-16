@@ -1,3 +1,4 @@
+import java.io.File;
 import java.util.Scanner;
 
 public class Main {
@@ -24,11 +25,32 @@ public class Main {
             else if (input.startsWith("type ")) {
                 String commandToCheck = input.substring(5).trim();
                 
-                // For this stage, handle echo, exit, and type builtins
+                // 1. Check if it is a builtin command
                 if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type")) {
                     System.out.println(commandToCheck + " is a shell builtin");
                 } else {
-                    System.out.println(commandToCheck + ": not found");
+                    // 2. Search for the executable in the PATH directories
+                    String pathEnv = System.getenv("PATH");
+                    String foundPath = null;
+
+                    if (pathEnv != null) {
+                        // Split PATH using the OS-specific separator (':' on Linux/macOS, ';' on Windows)
+                        String[] directories = pathEnv.split(File.pathSeparator);
+                        for (String dir : directories) {
+                            File file = new File(dir, commandToCheck);
+                            // Check if file exists and has execute permissions
+                            if (file.exists() && file.canExecute()) {
+                                foundPath = file.getAbsolutePath();
+                                break;
+                            }
+                        }
+                    }
+
+                    if (foundPath != null) {
+                        System.out.println(commandToCheck + " is " + foundPath);
+                    } else {
+                        System.out.println(commandToCheck + ": not found");
+                    }
                 }
             } 
             // Handle invalid commands
