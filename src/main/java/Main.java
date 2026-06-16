@@ -120,17 +120,31 @@ public class Main {
                     } 
                     // --- SCENARIO B: Argument / Filename Autocompletion (Contains spaces) ---
                     else {
-                        // Isolate the partial file prefix from the end of the line
+                        // Isolate the full raw argument being typed
                         int lastSpaceIdx = currentInput.lastIndexOf(' ');
-                        String prefix = currentInput.substring(lastSpaceIdx + 1);
+                        String fullArg = currentInput.substring(lastSpaceIdx + 1);
 
-                        File currentDir = new File(System.getProperty("user.dir"));
-                        File[] files = currentDir.listFiles();
+                        // Separate the path string from the actual partial filename prefix
+                        String pathPrefix = "";
+                        String filePrefix = fullArg;
+                        int lastSlashIdx = fullArg.lastIndexOf('/');
+                        if (lastSlashIdx != -1) {
+                            pathPrefix = fullArg.substring(0, lastSlashIdx + 1);
+                            filePrefix = fullArg.substring(lastSlashIdx + 1);
+                        }
+
+                        // Target the requested directory path cleanly
+                        File targetDir = new File(System.getProperty("user.dir"));
+                        if (!pathPrefix.isEmpty()) {
+                            targetDir = new File(targetDir, pathPrefix);
+                        }
+
+                        File[] files = targetDir.listFiles();
                         TreeSet<String> fileCandidates = new TreeSet<>();
 
                         if (files != null) {
                             for (File file : files) {
-                                if (file.getName().startsWith(prefix)) {
+                                if (file.getName().startsWith(filePrefix)) {
                                     fileCandidates.add(file.getName());
                                 }
                             }
@@ -139,10 +153,10 @@ public class Main {
                         if (!fileCandidates.isEmpty()) {
                             if (fileCandidates.size() == 1) {
                                 String match = fileCandidates.first();
-                                String remainder = match.substring(prefix.length());
+                                String remainder = match.substring(filePrefix.length());
                                 
-                                // Determine trailing character based on file type
-                                File matchedFile = new File(currentDir, match);
+                                // Check if it's a directory to set the correct trailing separator
+                                File matchedFile = new File(targetDir, match);
                                 remainder += matchedFile.isDirectory() ? "/" : " ";
                                 
                                 currentLine.append(remainder);
@@ -151,8 +165,8 @@ public class Main {
                                 tabCount = 0;
                             } else {
                                 String longestPrefix = findLongestCommonPrefix(new ArrayList<>(fileCandidates));
-                                if (longestPrefix.length() > prefix.length()) {
-                                    String remainder = longestPrefix.substring(prefix.length());
+                                if (longestPrefix.length() > filePrefix.length()) {
+                                    String remainder = longestPrefix.substring(filePrefix.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
                                     System.out.flush();
