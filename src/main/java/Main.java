@@ -39,25 +39,28 @@ public class Main {
                     tabCount = 0; // Reset tab tracking
                     break;
                 }
-                // Handle Tab key (Autocompletion / Partial Completions)
+                // Handle Tab key (Autocompletion / File Completion)
                 else if (c == '\t') {
                     tabCount++;
                     String currentInput = currentLine.toString();
                     
-                    // ONLY autocomplete if we are still typing the command name (no spaces)
-                    if (!currentInput.contains(" ") && !currentInput.isEmpty()) {
-                        
-                        // Gather all possible completion candidates (Builtins + PATH Executables)
+                    if (currentInput.isEmpty()) {
+                        System.out.print("\u0007");
+                        System.out.flush();
+                        tabCount = 0;
+                        continue;
+                    }
+
+                    // --- SCENARIO A: Command Name Autocompletion (No spaces) ---
+                    if (!currentInput.contains(" ")) {
                         TreeSet<String> candidates = new TreeSet<>();
                         
-                        // Add builtins that match
                         for (String builtin : builtins) {
                             if (builtin.startsWith(currentInput)) {
                                 candidates.add(builtin);
                             }
                         }
                         
-                        // Scan PATH directories for matching executables
                         String pathEnv = System.getenv("PATH");
                         if (pathEnv != null) {
                             String[] directories = pathEnv.split(File.pathSeparator);
@@ -77,7 +80,6 @@ public class Main {
                         }
 
                         if (!candidates.isEmpty()) {
-                            // Case 1: Unique single match
                             if (candidates.size() == 1) {
                                 String completed = candidates.first();
                                 String remainder = completed.substring(currentInput.length()) + " ";
@@ -85,34 +87,25 @@ public class Main {
                                 System.out.print(remainder);
                                 System.out.flush();
                                 tabCount = 0; 
-                            } 
-                            // Case 2: Multiple matches (Check for shared partial prefix)
-                            else {
+                            } else {
                                 String longestPrefix = findLongestCommonPrefix(new ArrayList<>(candidates));
-                                
-                                // If there's a shared partial prefix longer than what's typed, autocomplete up to it
                                 if (longestPrefix.length() > currentInput.length()) {
                                     String remainder = longestPrefix.substring(currentInput.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
                                     System.out.flush();
-                                    tabCount = 0; // Reset tab count because we advanced the text state
+                                    tabCount = 0;
                                 } else {
-                                    // No shared partial progress possible, rely on consecutive tab count
                                     if (tabCount == 1) {
-                                        // First TAB at the branch point: Ring the bell
                                         System.out.print("\u0007");
                                         System.out.flush();
                                     } else if (tabCount >= 2) {
-                                        // Second TAB at the branch point: Display options alphabetically
                                         System.out.print("\r\n");
                                         StringBuilder optionsBuilder = new StringBuilder();
                                         for (String candidate : candidates) {
                                             optionsBuilder.append(candidate).append("  ");
                                         }
                                         System.out.println(optionsBuilder.toString().trim());
-                                        
-                                        // Redraw prompt with the input buffer preserved
                                         System.out.print("$ " + currentLine.toString());
                                         System.out.flush();
                                         tabCount = 0; 
@@ -120,16 +113,72 @@ public class Main {
                                 }
                             }
                         } else {
-                            // Ring a bell if no matches are found
                             System.out.print("\u0007");
                             System.out.flush();
                             tabCount = 0;
                         }
-                    } else {
-                        // Ring a bell if it contains spaces or is empty
-                        System.out.print("\u0007");
-                        System.out.flush();
-                        tabCount = 0;
+                    } 
+                    // --- SCENARIO B: Argument / Filename Autocompletion (Contains spaces) ---
+                    else {
+                        // Isolate the partial file prefix from the end of the line
+                        int lastSpaceIdx = currentInput.lastIndexOf(' ');
+                        String prefix = currentInput.substring(lastSpaceIdx + 1);
+
+                        File currentDir = new File(System.getProperty("user.dir"));
+                        File[] files = currentDir.listFiles();
+                        TreeSet<String> fileCandidates = new TreeSet<>();
+
+                        if (files != null) {
+                            for (File file : files) {
+                                if (file.getName().startsWith(prefix)) {
+                                    fileCandidates.add(file.getName());
+                                }
+                            }
+                        }
+
+                        if (!fileCandidates.isEmpty()) {
+                            if (fileCandidates.size() == 1) {
+                                String match = fileCandidates.first();
+                                String remainder = match.substring(prefix.length());
+                                
+                                // Determine trailing character based on file type
+                                File matchedFile = new File(currentDir, match);
+                                remainder += matchedFile.isDirectory() ? "/" : " ";
+                                
+                                currentLine.append(remainder);
+                                System.out.print(remainder);
+                                System.out.flush();
+                                tabCount = 0;
+                            } else {
+                                String longestPrefix = findLongestCommonPrefix(new ArrayList<>(fileCandidates));
+                                if (longestPrefix.length() > prefix.length()) {
+                                    String remainder = longestPrefix.substring(prefix.length());
+                                    currentLine.append(remainder);
+                                    System.out.print(remainder);
+                                    System.out.flush();
+                                    tabCount = 0;
+                                } else {
+                                    if (tabCount == 1) {
+                                        System.out.print("\u0007");
+                                        System.out.flush();
+                                    } else if (tabCount >= 2) {
+                                        System.out.print("\r\n");
+                                        StringBuilder optionsBuilder = new StringBuilder();
+                                        for (String candidate : fileCandidates) {
+                                            optionsBuilder.append(candidate).append("  ");
+                                        }
+                                        System.out.println(optionsBuilder.toString().trim());
+                                        System.out.print("$ " + currentLine.toString());
+                                        System.out.flush();
+                                        tabCount = 0;
+                                    }
+                                }
+                            }
+                        } else {
+                            System.out.print("\u0007");
+                            System.out.flush();
+                            tabCount = 0;
+                        }
                     }
                 }
                 // Handle Backspace
@@ -339,7 +388,7 @@ public class Main {
             } finally {
                 // Restore streams and release file hooks smoothly
                 if (stdoutRedirectFile != null) {
-                    System.out.close();
+                    System.close();
                     System.setOut(originalOut);
                 }
                 if (stderrRedirectFile != null) {
