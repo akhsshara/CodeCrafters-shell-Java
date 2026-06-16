@@ -10,14 +10,34 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Main {
     // Map to store registered custom autocomplete scripts (Command -> Script Path)
     private static final Map<String, String> customCompleters = new HashMap<>();
 
+    // Container to hold background job details
+    private static class Job {
+        int id;
+        long pid;
+        String command;
+        Process process;
+
+        Job(int id, long pid, String command, Process process) {
+            this.id = id;
+            this.pid = pid;
+            this.command = command;
+            this.process = process;
+        }
+    }
+
+    // Thread-safe map to track active background jobs (Job ID -> Job)
+    private static final Map<Integer, Job> activeJobs = new ConcurrentHashMap<>();
+    private static int nextJobId = 1;
+
     public static void main(String[] args) throws Exception {
-        // List of builtins available for autocompletion
-        List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete");
+        // List of builtins available for autocompletion (added "jobs")
+        List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete", "jobs");
 
         // Set the terminal to raw mode to read characters instantly without waiting for Enter
         setTerminalRawMode();
@@ -29,6 +49,9 @@ public class Main {
         int tabCount = 0;
 
         while (true) {
+            // Clean up finished background jobs before displaying prompt
+            activeJobs.entrySet().removeIf(entry -> !entry.getValue().process.isAlive());
+
             System.out.print("$ " + currentLine.toString());
             System.out.flush();
 
@@ -46,7 +69,7 @@ public class Main {
                     tabCount = 0; // Reset tab tracking
                     break;
                 }
-                // Handle Tab key (Autocompletion / File Completion / Programmable Completion)
+                // Handle Tab key (Autocompletion)
                 else if (c == '\t') {
                     tabCount++;
                     String currentInput = currentLine.toString();
@@ -58,7 +81,7 @@ public class Main {
                         continue;
                     }
 
-                    // --- SCENARIO A: Command Name Autocompletion (First Token, no spaces) ---
+                    // --- SCENARIO A: Command Name Autocompletion ---
                     if (!currentInput.contains(" ")) {
                         TreeSet<String> candidates = new TreeSet<>();
                         
@@ -100,7 +123,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(currentInput.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.out.flush();
+                                    System.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -125,7 +148,7 @@ public class Main {
                             tabCount = 0;
                         }
                     } 
-                    // --- SCENARIO B: Argument Autocompletion (Check for Custom Completers first) ---
+                    // --- SCENARIO B: Argument Autocompletion ---
                     else {
                         List<String> parsedTokens = parseArguments(currentInput);
                         String baseCommand = parsedTokens.isEmpty() ? "" : parsedTokens.get(0);
@@ -136,7 +159,6 @@ public class Main {
                         TreeSet<String> fileCandidates = new TreeSet<>();
                         boolean isCustomCompleter = false;
 
-                        // Support basic flag suggestions for the "complete" command itself safely
                         if (baseCommand.equals("complete") && filePrefix.startsWith("-") && parsedTokens.size() <= 2) {
                             if ("-c".startsWith(filePrefix)) fileCandidates.add("-c");
                             if ("-C".startsWith(filePrefix)) fileCandidates.add("-C");
@@ -144,10 +166,8 @@ public class Main {
                             if ("-r".startsWith(filePrefix)) fileCandidates.add("-r");
                         }
 
-                        // Determine the targeted command name context for custom autocomplete triggers
                         String targetContextCommand = baseCommand;
 
-                        // Check if a programmable completion script is registered for this command context
                         if (fileCandidates.isEmpty() && customCompleters.containsKey(targetContextCommand)) {
                             isCustomCompleter = true;
                             String completerScript = customCompleters.get(targetContextCommand);
@@ -169,7 +189,6 @@ public class Main {
 
                             try {
                                 ProcessBuilder pb = new ProcessBuilder(completerScript, targetContextCommand, currentWord, precedingWord);
-                                
                                 Map<String, String> env = pb.environment();
                                 env.put("COMP_LINE", currentInput);
                                 env.put("COMP_POINT", String.valueOf(currentInput.length()));
@@ -184,13 +203,10 @@ public class Main {
                                     }
                                 }
                                 process.waitFor();
-                            } catch (Exception e) {
-                                // Fallback safely if script execution fails
-                            }
+                            } catch (Exception e) {}
                         }
 
                         File targetDir = null;
-                        // Fallback to local file discovery if no custom completer handles it
                         if (fileCandidates.isEmpty() && !isCustomCompleter) {
                             String pathPrefix = "";
                             if (filePrefix.contains("/")) {
@@ -234,10 +250,9 @@ public class Main {
                                 String longestPrefix = findLongestCommonPrefix(new ArrayList<>(fileCandidates));
                                 if (longestPrefix.length() > filePrefix.length()) {
                                     String remainder = longestPrefix.substring(filePrefix.length());
-                                    
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.out.flush();
+                                    System.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -286,14 +301,20 @@ public class Main {
                 }
             }
 
-            String input = currentLine.toString();
-            currentLine.setLength(0); // Reset buffer for the next loop execution
+            String input = currentLine.toString().trim();
+            currentLine.setLength(0); // Reset buffer
 
-            if (input.trim().isEmpty()) {
+            if (input.isEmpty()) {
                 continue;
             }
 
-            // Parse the command line supporting quotes and backslashes
+            // Check if the command should run in the background
+            boolean isBackground = false;
+            if (input.endsWith("&")) {
+                isBackground = true;
+                input = input.substring(0, input.length() - 1).trim();
+            }
+
             List<String> argsList = parseArguments(input);
             if (argsList.isEmpty()) {
                 continue;
@@ -338,7 +359,6 @@ public class Main {
                 }
             }
 
-            // Slice the arguments to isolate the command and its raw arguments
             List<String> commandArgs = argsList;
             if (redirectIndex != -1) {
                 commandArgs = new ArrayList<>(argsList.subList(0, redirectIndex));
@@ -350,198 +370,144 @@ public class Main {
 
             String command = commandArgs.get(0);
 
-            // Save original streams to restore them later
-            PrintStream originalOut = System.out;
-            PrintStream originalErr = System.err;
-
-            // Maintain references to active redirection wrappers so we can close them explicitly
-            PrintStream customOut = null;
-            PrintStream customErr = null;
-
-            // Apply stdout redirection if present
-            if (stdoutRedirectFile != null) {
-                File file = new File(stdoutRedirectFile);
-                if (file.getParentFile() != null) {
-                    file.getParentFile().mkdirs();
+            // Handle "jobs" builtin immediately
+            if (command.equals("jobs")) {
+                for (Job job : activeJobs.values()) {
+                    if (job.process.isAlive()) {
+                        System.out.println("[" + job.id + "] " + job.pid + " Running " + job.command + " &");
+                    }
                 }
-                customOut = new PrintStream(new FileOutputStream(file, appendStdout));
-                System.setOut(customOut);
+                continue;
             }
 
-            // Apply stderr redirection if present
-            if (stderrRedirectFile != null) {
-                File file = new File(stderrRedirectFile);
-                if (file.getParentFile() != null) {
-                    file.getParentFile().mkdirs();
+            // Handle other builtins (exit, echo, pwd, complete, cd, type)
+            if (command.equals("exit")) {
+                break;
+            } else if (command.equals("echo")) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i < commandArgs.size(); i++) {
+                    sb.append(commandArgs.get(i));
+                    if (i < commandArgs.size() - 1) sb.append(" ");
                 }
-                customErr = new PrintStream(new FileOutputStream(file, appendStderr));
-                System.setErr(customErr);
-            }
-
-            try {
-                // Handle the "exit" builtin
-                if (command.equals("exit")) {
-                    break;
-                } 
-                // Handle the "echo" builtin
-                else if (command.equals("echo")) {
-                    StringBuilder sb = new StringBuilder();
-                    for (int i = 1; i < commandArgs.size(); i++) {
-                        sb.append(commandArgs.get(i));
-                        if (i < commandArgs.size() - 1) {
-                            sb.append(" ");
-                        }
+                System.out.println(sb.toString());
+                continue;
+            } else if (command.equals("pwd")) {
+                System.out.println(System.getProperty("user.dir"));
+                continue;
+            } else if (command.equals("cd")) {
+                if (commandArgs.size() > 1) {
+                    String path = commandArgs.get(1);
+                    File targetDir = path.equals("~") ? new File(System.getenv("HOME")) : new File(path);
+                    if (!targetDir.isAbsolute()) {
+                        targetDir = new File(System.getProperty("user.dir"), path);
                     }
-                    System.out.println(sb.toString());
-                } 
-                // Handle the "pwd" builtin
-                else if (command.equals("pwd")) {
-                    String currentDir = System.getProperty("user.dir");
-                    System.out.println(currentDir);
-                }
-                // Handle the "complete" builtin command
-                else if (command.equals("complete")) {
-                    List<String> cleanParams = new ArrayList<>();
-                    boolean registrationFlagFound = false;
-                    boolean displayFlagFound = false;
-                    boolean removeFlagFound = false;
-
-                    for (int i = 1; i < commandArgs.size(); i++) {
-                        String param = commandArgs.get(i);
-                        if (param.equals("-c") || param.equals("-C")) {
-                            registrationFlagFound = true;
-                        } else if (param.equals("-p")) {
-                            displayFlagFound = true;
-                        } else if (param.equals("-r")) {
-                            removeFlagFound = true;
-                        } else {
-                            cleanParams.add(param);
-                        }
-                    }
-
-                    // Handle Removal Option: complete -r git
-                    if (removeFlagFound && cleanParams.size() >= 1) {
-                        String targetCmd = cleanParams.get(0);
-                        customCompleters.remove(targetCmd);
-                    }
-                    // Handle Registration Option
-                    else if (registrationFlagFound && cleanParams.size() >= 2) {
-                        String scriptPath = cleanParams.get(0);
-                        String targetCmd = cleanParams.get(1);
-                        customCompleters.put(targetCmd, scriptPath);
-                    } 
-                    // Handle Display Option
-                    else if (displayFlagFound && cleanParams.size() >= 1) {
-                        String targetCmd = cleanParams.get(0);
-                        if (customCompleters.containsKey(targetCmd)) {
-                            String rawPath = customCompleters.get(targetCmd);
-                            if (rawPath.startsWith("'") && rawPath.endsWith("'") && rawPath.length() > 1) {
-                                rawPath = rawPath.substring(1, rawPath.length() - 1);
-                            }
-                            System.out.println("complete -C '" + rawPath + "' " + targetCmd);
-                        } else {
-                            System.out.println("complete: " + targetCmd + ": no completion specification");
-                        }
-                    }
-                }
-                // Handle the "cd" builtin
-                else if (command.equals("cd")) {
-                    if (commandArgs.size() > 1) {
-                        String path = commandArgs.get(1);
-                        File targetDir;
-
-                        if (path.equals("~")) {
-                            String homeDir = System.getenv("HOME");
-                            if (homeDir != null) {
-                                targetDir = new File(homeDir);
-                            } else {
-                                System.err.println("cd: HOME not set");
-                                continue;
-                            }
-                        } else {
-                            targetDir = new File(path);
-                            if (!targetDir.isAbsolute()) {
-                                targetDir = new File(System.getProperty("user.dir"), path);
-                            }
-                        }
-                        
-                        if (targetDir.exists() && targetDir.isDirectory()) {
-                            System.setProperty("user.dir", targetDir.getCanonicalPath());
-                        } else {
-                            System.err.println("cd: " + path + ": No such file or directory");
-                        }
-                    }
-                }
-                // Handle the "type" builtin
-                else if (command.equals("type")) {
-                    if (commandArgs.size() > 1) {
-                        String commandToCheck = commandArgs.get(1);
-                        
-                        if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || 
-                            commandToCheck.equals("type") || commandToCheck.equals("pwd") || 
-                            commandToCheck.equals("cd") || commandToCheck.equals("complete")) {
-                            System.out.println(commandToCheck + " is a shell builtin");
-                        } else {
-                            String executablePath = findInPath(commandToCheck);
-                            if (executablePath != null) {
-                                System.out.println(commandToCheck + " is " + executablePath);
-                            } else {
-                                System.err.println(commandToCheck + ": not found");
-                            }
-                        }
-                    }
-                } 
-                // Handle running external programs
-                else {
-                    String executablePath = findInPath(command);
-                    if (executablePath != null) {
-                        ProcessBuilder pb = new ProcessBuilder(commandArgs);
-                        
-                        if (stdoutRedirectFile != null) {
-                            if (appendStdout) {
-                                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)));
-                            } else {
-                                pb.redirectOutput(new File(stdoutRedirectFile));
-                            }
-                        } else {
-                            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                        }
-
-                        if (stderrRedirectFile != null) {
-                            if (appendStderr) {
-                                pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)));
-                            } else {
-                                pb.redirectError(new File(stderrRedirectFile));
-                            }
-                        } else {
-                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                        }
-                        
-                        Process process = pb.start();
-                        process.waitFor();
+                    if (targetDir.exists() && targetDir.isDirectory()) {
+                        System.setProperty("user.dir", targetDir.getCanonicalPath());
                     } else {
-                        System.err.println(command + ": command not found");
+                        System.err.println("cd: " + path + ": No such file or directory");
                     }
                 }
-            } finally {
-                // Restore streams and safely release underlying custom file buffers
-                if (stdoutRedirectFile != null) {
-                    System.setOut(originalOut);
-                    if (customOut != null) {
-                        customOut.close();
+                continue;
+            } else if (command.equals("type")) {
+                if (commandArgs.size() > 1) {
+                    String commandToCheck = commandArgs.get(1);
+                    if (builtins.contains(commandToCheck)) {
+                        System.out.println(commandToCheck + " is a shell builtin");
+                    } else {
+                        String executablePath = findInPath(commandToCheck);
+                        if (executablePath != null) {
+                            System.out.println(commandToCheck + " is " + executablePath);
+                        } else {
+                            System.err.println(commandToCheck + ": not found");
+                        }
                     }
                 }
-                if (stderrRedirectFile != null) {
-                    System.setErr(originalErr);
-                    if (customErr != null) {
-                        customErr.close();
+                continue;
+            } else if (command.equals("complete")) {
+                List<String> cleanParams = new ArrayList<>();
+                boolean registrationFlagFound = false;
+                boolean displayFlagFound = false;
+                boolean removeFlagFound = false;
+
+                for (int i = 1; i < commandArgs.size(); i++) {
+                    String param = commandArgs.get(i);
+                    if (param.equals("-c") || param.equals("-C")) registrationFlagFound = true;
+                    else if (param.equals("-p")) displayFlagFound = true;
+                    else if (param.equals("-r")) removeFlagFound = true;
+                    else cleanParams.add(param);
+                }
+
+                if (removeFlagFound && cleanParams.size() >= 1) {
+                    customCompleters.remove(cleanParams.get(0));
+                } else if (registrationFlagFound && cleanParams.size() >= 2) {
+                    customCompleters.put(cleanParams.get(1), cleanParams.get(0));
+                } else if (displayFlagFound && cleanParams.size() >= 1) {
+                    String targetCmd = cleanParams.get(0);
+                    if (customCompleters.containsKey(targetCmd)) {
+                        System.out.println("complete -C '" + customCompleters.get(targetCmd) + "' " + targetCmd);
+                    } else {
+                        System.out.println("complete: " + targetCmd + ": no completion specification");
                     }
                 }
+                continue;
+            }
+
+            // Handle running external programs (Foreground or Background)
+            String executablePath = findInPath(command);
+            if (executablePath != null) {
+                final List<String> finalArgs = commandArgs;
+                final String finalStdoutFile = stdoutRedirectFile;
+                final String finalStderrFile = stderrRedirectFile;
+                final boolean finalAppendStdout = appendStdout;
+                final boolean finalAppendStderr = appendStderr;
+                final String fullCommandString = input;
+
+                if (isBackground) {
+                    int jobId = nextJobId++;
+                    Thread bgThread = new Thread(() -> {
+                        try {
+                            ProcessBuilder pb = new ProcessBuilder(finalArgs);
+                            if (finalStdoutFile != null) {
+                                pb.redirectOutput(finalAppendStdout ? ProcessBuilder.Redirect.appendTo(new File(finalStdoutFile)) : ProcessBuilder.Redirect.to(new File(finalStdoutFile)));
+                            }
+                            if (finalStderrFile != null) {
+                                pb.redirectError(finalAppendStderr ? ProcessBuilder.Redirect.appendTo(new File(finalStderrFile)) : ProcessBuilder.Redirect.to(new File(finalStderrFile)));
+                            }
+                            Process process = pb.start();
+                            long pid = process.pid();
+                            
+                            Job job = new Job(jobId, pid, fullCommandString, process);
+                            activeJobs.put(jobId, job);
+                            
+                            System.out.println("[" + jobId + "] " + pid);
+                            process.waitFor();
+                        } catch (Exception e) {}
+                    });
+                    bgThread.start();
+                    // Give a slight moment for the thread to register and print before shell prompt loops
+                    Thread.sleep(50);
+                } else {
+                    // Standard Foreground Execution
+                    ProcessBuilder pb = new ProcessBuilder(commandArgs);
+                    if (stdoutRedirectFile != null) {
+                        pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    if (stderrRedirectFile != null) {
+                        pb.redirectError(appendStderr ? ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)) : ProcessBuilder.Redirect.to(new File(stderrRedirectFile)));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    Process process = pb.start();
+                    process.waitFor();
+                }
+            } else {
+                System.err.println(command + ": command not found");
             }
         }
     }
 
-    // Finds the longest shared initial substring among all candidates
     private static String findLongestCommonPrefix(List<String> strs) {
         if (strs == null || strs.isEmpty()) return "";
         String prefix = strs.get(0);
@@ -554,36 +520,29 @@ public class Main {
         return prefix;
     }
 
-    // Configures POSIX terminal raw mode using the stty shell invocation
     private static void setTerminalRawMode() {
         try {
             String[] cmd = {"/bin/sh", "-c", "stty -icanon -echo min 1 < /dev/tty"};
             Runtime.getRuntime().exec(cmd).waitFor();
-        } catch (Exception e) {
-            // Silently absorb exceptions if environment constraints are hit
-        }
+        } catch (Exception e) {}
     }
 
-    // Comprehensive shell parser supporting escaping and quoting states
     private static List<String> parseArguments(String input) {
         List<String> list = new ArrayList<>();
         StringBuilder currentArg = new StringBuilder();
-        
         boolean inSingleQuotes = false;
         boolean inDoubleQuotes = false;
         boolean hasContent = false; 
 
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
-
             if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
                 if (i + 1 < input.length()) {
                     i++; 
                     currentArg.append(input.charAt(i)); 
                     hasContent = true;
                 }
-            } 
-            else if (c == '\\' && inDoubleQuotes) {
+            } else if (c == '\\' && inDoubleQuotes) {
                 if (i + 1 < input.length()) {
                     char nextChar = input.charAt(i + 1);
                     if (nextChar == '"' || nextChar == '\\' || nextChar == '$' || nextChar == '`') {
@@ -597,36 +556,29 @@ public class Main {
                     currentArg.append(c);
                     hasContent = true;
                 }
-            }
-            else if (c == '\'' && !inDoubleQuotes) {
+            } else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 hasContent = true; 
-            } 
-            else if (c == '"' && !inSingleQuotes) {
+            } else if (c == '"' && !inSingleQuotes) {
                 inDoubleQuotes = !inDoubleQuotes;
                 hasContent = true;
-            } 
-            else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
+            } else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
                 if (currentArg.length() > 0 || hasContent) {
                     list.add(currentArg.toString());
                     currentArg.setLength(0);
                     hasContent = false;
                 }
-            } 
-            else {
+            } else {
                 currentArg.append(c);
                 hasContent = true;
             }
         }
-
         if (currentArg.length() > 0 || hasContent) {
             list.add(currentArg.toString());
         }
-
         return list;
     }
 
-    // Helper method to find an executable in the PATH directories
     private static String findInPath(String command) {
         String pathEnv = System.getenv("PATH");
         if (pathEnv != null) {
