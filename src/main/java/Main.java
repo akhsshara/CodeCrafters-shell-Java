@@ -1,4 +1,8 @@
 import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -13,50 +17,68 @@ public class Main {
                 continue;
             }
 
-            // Check if the command is "exit"
-            if (input.equals("exit")) {
+            // Split the input into command and arguments by spaces
+            String[] splitInput = input.split(" ");
+            String command = splitInput[0];
+
+            // Handle the "exit" builtin
+            if (command.equals("exit")) {
                 break;
             } 
-            // Check if the command starts with "echo "
-            else if (input.startsWith("echo ")) {
+            // Handle the "echo" builtin
+            else if (command.equals("echo")) {
                 System.out.println(input.substring(5));
             } 
-            // Check if the command starts with "type "
-            else if (input.startsWith("type ")) {
+            // Handle the "type" builtin
+            else if (command.equals("type")) {
                 String commandToCheck = input.substring(5).trim();
                 
-                // 1. Check if it is a builtin command
                 if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type")) {
                     System.out.println(commandToCheck + " is a shell builtin");
                 } else {
-                    // 2. Search for the executable in the PATH directories
-                    String pathEnv = System.getenv("PATH");
-                    String foundPath = null;
-
-                    if (pathEnv != null) {
-                        // Split PATH using the OS-specific separator (':' on Linux/macOS, ';' on Windows)
-                        String[] directories = pathEnv.split(File.pathSeparator);
-                        for (String dir : directories) {
-                            File file = new File(dir, commandToCheck);
-                            // Check if file exists and has execute permissions
-                            if (file.exists() && file.canExecute()) {
-                                foundPath = file.getAbsolutePath();
-                                break;
-                            }
-                        }
-                    }
-
-                    if (foundPath != null) {
-                        System.out.println(commandToCheck + " is " + foundPath);
+                    String executablePath = findInPath(commandToCheck);
+                    if (executablePath != null) {
+                        System.out.println(commandToCheck + " is " + executablePath);
                     } else {
                         System.out.println(commandToCheck + ": not found");
                     }
                 }
             } 
-            // Handle invalid commands
+            // Handle running external programs
             else {
-                System.out.println(input + ": command not found");
+                String executablePath = findInPath(command);
+                if (executablePath != null) {
+                    // Prepare the full command line arguments for ProcessBuilder
+                    List<String> commandList = new ArrayList<>();
+                    commandList.add(command); // Use the base command name instead of full path to match expected test output
+                    commandList.addAll(Arrays.asList(splitInput).subList(1, splitInput.length));
+
+                    // Start the process and pipe its output to our shell's stdout
+                    ProcessBuilder pb = new ProcessBuilder(commandList);
+                    pb.redirect someOutput(ProcessBuilder.Redirect.INHERIT);
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    
+                    Process process = pb.start();
+                    process.waitFor();
+                } else {
+                    System.out.println(input + ": command not found");
+                }
             }
         }
+    }
+
+    // Helper method to find an executable in the PATH directories
+    private static String findInPath(String command) {
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            String[] directories = pathEnv.split(File.pathSeparator);
+            for (String dir : directories) {
+                File file = new File(dir, command);
+                if (file.exists() && file.canExecute()) {
+                    return file.getAbsolutePath();
+                }
+            }
+        }
+        return null;
     }
 }
