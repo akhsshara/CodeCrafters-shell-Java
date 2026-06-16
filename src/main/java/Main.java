@@ -36,7 +36,7 @@ public class Main {
     private static int nextJobId = 1;
 
     public static void main(String[] args) throws Exception {
-        // List of builtins available for autocompletion (added "jobs")
+        // List of builtins available for autocompletion
         List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete", "jobs");
 
         // Set the terminal to raw mode to read characters instantly without waiting for Enter
@@ -252,7 +252,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(filePrefix.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.out.flush();
+                                    System.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -310,6 +310,7 @@ public class Main {
 
             // Check if the command should run in the background
             boolean isBackground = false;
+            String originalCommandString = input;
             if (input.endsWith("&")) {
                 isBackground = true;
                 input = input.substring(0, input.length() - 1).trim();
@@ -372,9 +373,12 @@ public class Main {
 
             // Handle "jobs" builtin immediately
             if (command.equals("jobs")) {
-                for (Job job : activeJobs.values()) {
-                    if (job.process.isAlive()) {
-                        System.out.println("[" + job.id + "] " + job.pid + " Running " + job.command + " &");
+                // Sorting by Job ID guarantees structured output matching expectations
+                TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
+                for (int jobId : sortedJobIds) {
+                    Job job = activeJobs.get(jobId);
+                    if (job != null && job.process.isAlive()) {
+                        System.out.println("[" + job.id + "] " + job.pid + " Running " + job.command);
                     }
                 }
                 continue;
@@ -455,38 +459,33 @@ public class Main {
             // Handle running external programs (Foreground or Background)
             String executablePath = findInPath(command);
             if (executablePath != null) {
-                final List<String> finalArgs = commandArgs;
-                final String finalStdoutFile = stdoutRedirectFile;
-                final String finalStderrFile = stderrRedirectFile;
-                final boolean finalAppendStdout = appendStdout;
-                final boolean finalAppendStderr = appendStderr;
-                final String fullCommandString = input;
-
                 if (isBackground) {
                     int jobId = nextJobId++;
+                    ProcessBuilder pb = new ProcessBuilder(commandArgs);
+                    if (stdoutRedirectFile != null) {
+                        pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
+                    }
+                    if (stderrRedirectFile != null) {
+                        pb.redirectError(appendStderr ? ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)) : ProcessBuilder.Redirect.to(new File(stderrRedirectFile)));
+                    }
+                    
+                    Process process = pb.start();
+                    long pid = process.pid();
+                    
+                    // Immediately register the job on the main loop thread to eliminate race conditions
+                    Job job = new Job(jobId, pid, originalCommandString, process);
+                    activeJobs.put(jobId, job);
+                    
+                    System.out.println("[" + jobId + "] " + pid);
+                    System.out.flush();
+
+                    // Monitor execution state asynchronously
                     Thread bgThread = new Thread(() -> {
                         try {
-                            ProcessBuilder pb = new ProcessBuilder(finalArgs);
-                            if (finalStdoutFile != null) {
-                                pb.redirectOutput(finalAppendStdout ? ProcessBuilder.Redirect.appendTo(new File(finalStdoutFile)) : ProcessBuilder.Redirect.to(new File(finalStdoutFile)));
-                            }
-                            if (finalStderrFile != null) {
-                                pb.redirectError(finalAppendStderr ? ProcessBuilder.Redirect.appendTo(new File(finalStderrFile)) : ProcessBuilder.Redirect.to(new File(finalStderrFile)));
-                            }
-                            Process process = pb.start();
-                            long pid = process.pid();
-                            
-                            Job job = new Job(jobId, pid, fullCommandString, process);
-                            activeJobs.put(jobId, job);
-                            
-                            System.out.println("[" + jobId + "] " + pid);
-                            System.out.flush(); // Corrected from System.flush()
                             process.waitFor();
                         } catch (Exception e) {}
                     });
                     bgThread.start();
-                    // Give a slight moment for the thread to register and print before shell prompt loops
-                    Thread.sleep(50);
                 } else {
                     // Standard Foreground Execution
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
