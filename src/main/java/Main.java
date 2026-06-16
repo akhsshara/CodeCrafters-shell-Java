@@ -16,9 +16,13 @@ public class Main {
                 continue;
             }
 
-            // Split the input into command and arguments by spaces
-            String[] splitInput = input.split(" ");
-            String command = splitInput[0];
+            // Parse the command line into arguments supporting single quotes
+            List<String> argsList = parseArguments(input);
+            if (argsList.isEmpty()) {
+                continue;
+            }
+
+            String command = argsList.get(0);
 
             // Handle the "exit" builtin
             if (command.equals("exit")) {
@@ -26,7 +30,15 @@ public class Main {
             } 
             // Handle the "echo" builtin
             else if (command.equals("echo")) {
-                System.out.println(input.substring(5));
+                // Join arguments with a single space when printing
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i < argsList.size(); i++) {
+                    sb.append(argsList.get(i));
+                    if (i < argsList.size() - 1) {
+                        sb.append(" ");
+                    }
+                }
+                System.out.println(sb.toString());
             } 
             // Handle the "pwd" builtin
             else if (command.equals("pwd")) {
@@ -35,11 +47,10 @@ public class Main {
             }
             // Handle the "cd" builtin
             else if (command.equals("cd")) {
-                if (splitInput.length > 1) {
-                    String path = splitInput[1];
+                if (argsList.size() > 1) {
+                    String path = argsList.get(1);
                     File targetDir;
 
-                    // Handle the ~ character for home directory
                     if (path.equals("~")) {
                         String homeDir = System.getenv("HOME");
                         if (homeDir != null) {
@@ -50,13 +61,11 @@ public class Main {
                         }
                     } else {
                         targetDir = new File(path);
-                        // If the path is relative, resolve it against the current working directory
                         if (!targetDir.isAbsolute()) {
                             targetDir = new File(System.getProperty("user.dir"), path);
                         }
                     }
                     
-                    // Verify if the directory exists and is a valid directory
                     if (targetDir.exists() && targetDir.isDirectory()) {
                         System.setProperty("user.dir", targetDir.getCanonicalPath());
                     } else {
@@ -66,18 +75,20 @@ public class Main {
             }
             // Handle the "type" builtin
             else if (command.equals("type")) {
-                String commandToCheck = input.substring(5).trim();
-                
-                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || 
-                    commandToCheck.equals("type") || commandToCheck.equals("pwd") || 
-                    commandToCheck.equals("cd")) {
-                    System.out.println(commandToCheck + " is a shell builtin");
-                } else {
-                    String executablePath = findInPath(commandToCheck);
-                    if (executablePath != null) {
-                        System.out.println(commandToCheck + " is " + executablePath);
+                if (argsList.size() > 1) {
+                    String commandToCheck = argsList.get(1);
+                    
+                    if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || 
+                        commandToCheck.equals("type") || commandToCheck.equals("pwd") || 
+                        commandToCheck.equals("cd")) {
+                        System.out.println(commandToCheck + " is a shell builtin");
                     } else {
-                        System.out.println(commandToCheck + ": not found");
+                        String executablePath = findInPath(commandToCheck);
+                        if (executablePath != null) {
+                            System.out.println(commandToCheck + " is " + executablePath);
+                        } else {
+                            System.out.println(commandToCheck + ": not found");
+                        }
                     }
                 }
             } 
@@ -85,21 +96,48 @@ public class Main {
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    List<String> commandList = new ArrayList<>();
-                    commandList.add(command); 
-                    commandList.addAll(Arrays.asList(splitInput).subList(1, splitInput.length));
-
-                    ProcessBuilder pb = new ProcessBuilder(commandList);
+                    ProcessBuilder pb = new ProcessBuilder(argsList);
                     pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     
                     Process process = pb.start();
                     process.waitFor();
                 } else {
-                    System.out.println(input + ": command not found");
+                    System.out.println(command + ": command not found");
                 }
             }
         }
+    }
+
+    // Helper method to split input handling single quotes correctly
+    private static List<String> parseArguments(String input) {
+        List<String> list = new ArrayList<>();
+        StringBuilder currentArg = new StringBuilder();
+        boolean inQuotes = false;
+        boolean hasContent = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (c == '\'') {
+                inQuotes = !inQuotes;
+                hasContent = true; // Marks that we saw quotes (handles empty string '')
+            } else if (c == ' ' && !inQuotes) {
+                if (currentArg.length() > 0 || hasContent) {
+                    list.add(currentArg.toString());
+                    currentArg.setLength(0);
+                    hasContent = false;
+                }
+            } else {
+                currentArg.append(c);
+            }
+        }
+
+        if (currentArg.length() > 0 || hasContent) {
+            list.add(currentArg.toString());
+        }
+
+        return list;
     }
 
     // Helper method to find an executable in the PATH directories
