@@ -12,12 +12,19 @@ public class Main {
                 continue;
             }
 
-            // Check if the command is "exit" to terminate the shell
+            // Check if the command is "exit"
             if (input.equals("exit")) {
                 break;
+            } 
+            // Check if the command starts with "echo "
+            else if (input.startsWith("echo ")) {
+                // Print everything after "echo "
+                System.out.println(input.substring(5));
+            } 
+            // Handle invalid commands
+            else {
+                System.out.println(input + ": command not found");
             }
-
-            System.out.println(input + ": command not found");
         }
     }
 }
