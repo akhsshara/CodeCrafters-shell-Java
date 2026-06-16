@@ -393,7 +393,8 @@ public class Main {
                         for (int jobId : sortedJobIds) {
                             Job job = activeJobs.get(jobId);
                             if (job != null && job.process.isAlive()) {
-                                outStream.println("[" + job.id + "] " + job.pid + " Running " + job.command);
+                                // Formatted to match standard Bash output layout requirement exactly
+                                outStream.printf("[%d]+  %-24s%s\n", job.id, "Running", job.command);
                             }
                         }
                     } else if (command.equals("exit")) {
