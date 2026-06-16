@@ -139,14 +139,12 @@ public class Main {
                         // Support basic flag suggestions for the "complete" command itself safely
                         if (baseCommand.equals("complete") && filePrefix.startsWith("-") && parsedTokens.size() <= 2) {
                             if ("-c".startsWith(filePrefix)) fileCandidates.add("-c");
+                            if ("-C".startsWith(filePrefix)) fileCandidates.add("-C");
                             if ("-p".startsWith(filePrefix)) fileCandidates.add("-p");
                         }
 
-                        // Determine the targeted command name contextual context for custom autocomplete triggers
+                        // Determine the targeted command name context for custom autocomplete triggers
                         String targetContextCommand = baseCommand;
-                        if (parsedTokens.size() > 1 && !baseCommand.equals("complete")) {
-                            targetContextCommand = baseCommand;
-                        }
 
                         // Check if a programmable completion script is registered for this command context
                         if (fileCandidates.isEmpty() && customCompleters.containsKey(targetContextCommand)) {
@@ -381,7 +379,7 @@ public class Main {
                 }
                 // Handle the "complete" builtin command
                 else if (command.equals("complete")) {
-                    if (commandArgs.size() >= 4 && commandArgs.get(1).equals("-c")) {
+                    if (commandArgs.size() >= 4 && (commandArgs.get(1).equals("-c") || commandArgs.get(1).equals("-C"))) {
                         String scriptPath = commandArgs.get(2);
                         String targetCmd = commandArgs.get(3);
                         customCompleters.put(targetCmd, scriptPath);
@@ -391,7 +389,7 @@ public class Main {
                         String targetCmd = commandArgs.get(2);
                         if (customCompleters.containsKey(targetCmd)) {
                             String rawPath = customCompleters.get(targetCmd);
-                            // Strip existing wrapping quotes if user accidentally typed them twice
+                            // Strip existing wrapping quotes if user typed them inside registration arguments
                             if (rawPath.startsWith("'") && rawPath.endsWith("'") && rawPath.length() > 1) {
                                 rawPath = rawPath.substring(1, rawPath.length() - 1);
                             }
