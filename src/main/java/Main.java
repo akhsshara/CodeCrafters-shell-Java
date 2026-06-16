@@ -167,6 +167,7 @@ public class Main {
                                 String longestPrefix = findLongestCommonPrefix(new ArrayList<>(fileCandidates));
                                 if (longestPrefix.length() > filePrefix.length()) {
                                     String remainder = longestPrefix.substring(filePrefix.length());
+                                    
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
                                     System.out.flush();
@@ -179,9 +180,10 @@ public class Main {
                                         System.out.print("\r\n");
                                         StringBuilder optionsBuilder = new StringBuilder();
                                         for (String candidate : fileCandidates) {
-                                            optionsBuilder.append(candidate).append("  ");
+                                            File checkDir = new File(targetDir, candidate);
+                                            optionsBuilder.append(candidate).append(checkDir.isDirectory() ? "/ " : "  ");
                                         }
-                                        System.out.println(optionsBuilder.toString().trim());
+                                        System.out.println(optionsBuilder.toString().stripTrailing());
                                         System.out.print("$ " + currentLine.toString());
                                         System.out.flush();
                                         tabCount = 0;
