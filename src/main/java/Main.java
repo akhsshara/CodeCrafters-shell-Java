@@ -30,15 +30,30 @@ public class Main {
             } 
             // Handle the "pwd" builtin
             else if (command.equals("pwd")) {
-                // Get and print the current working directory
                 String currentDir = System.getProperty("user.dir");
                 System.out.println(currentDir);
+            }
+            // Handle the "cd" builtin (Absolute Paths)
+            else if (command.equals("cd")) {
+                if (splitInput.length > 1) {
+                    String path = splitInput[1];
+                    File targetDir = new File(path);
+                    
+                    // Verify if the directory exists and is a valid directory
+                    if (targetDir.exists() && targetDir.isDirectory()) {
+                        System.setProperty("user.dir", targetDir.getAbsolutePath());
+                    } else {
+                        System.out.println("cd: " + path + ": No such file or directory");
+                    }
+                }
             }
             // Handle the "type" builtin
             else if (command.equals("type")) {
                 String commandToCheck = input.substring(5).trim();
                 
-                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type") || commandToCheck.equals("pwd")) {
+                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || 
+                    commandToCheck.equals("type") || commandToCheck.equals("pwd") || 
+                    commandToCheck.equals("cd")) {
                     System.out.println(commandToCheck + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(commandToCheck);
