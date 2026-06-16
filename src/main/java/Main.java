@@ -141,6 +141,7 @@ public class Main {
                             if ("-c".startsWith(filePrefix)) fileCandidates.add("-c");
                             if ("-C".startsWith(filePrefix)) fileCandidates.add("-C");
                             if ("-p".startsWith(filePrefix)) fileCandidates.add("-p");
+                            if ("-r".startsWith(filePrefix)) fileCandidates.add("-r");
                         }
 
                         // Determine the targeted command name context for custom autocomplete triggers
@@ -169,7 +170,6 @@ public class Main {
                             try {
                                 ProcessBuilder pb = new ProcessBuilder(completerScript, targetContextCommand, currentWord, precedingWord);
                                 
-                                // Stage #NR7 Requirement: Dynamically populate COMP_LINE and COMP_POINT environment context variables
                                 Map<String, String> env = pb.environment();
                                 env.put("COMP_LINE", currentInput);
                                 env.put("COMP_POINT", String.valueOf(currentInput.length()));
@@ -404,6 +404,7 @@ public class Main {
                     List<String> cleanParams = new ArrayList<>();
                     boolean registrationFlagFound = false;
                     boolean displayFlagFound = false;
+                    boolean removeFlagFound = false;
 
                     for (int i = 1; i < commandArgs.size(); i++) {
                         String param = commandArgs.get(i);
@@ -411,16 +412,25 @@ public class Main {
                             registrationFlagFound = true;
                         } else if (param.equals("-p")) {
                             displayFlagFound = true;
+                        } else if (param.equals("-r")) {
+                            removeFlagFound = true;
                         } else {
                             cleanParams.add(param);
                         }
                     }
 
-                    if (registrationFlagFound && cleanParams.size() >= 2) {
+                    // Handle Removal Option: complete -r git
+                    if (removeFlagFound && cleanParams.size() >= 1) {
+                        String targetCmd = cleanParams.get(0);
+                        customCompleters.remove(targetCmd);
+                    }
+                    // Handle Registration Option
+                    else if (registrationFlagFound && cleanParams.size() >= 2) {
                         String scriptPath = cleanParams.get(0);
                         String targetCmd = cleanParams.get(1);
                         customCompleters.put(targetCmd, scriptPath);
                     } 
+                    // Handle Display Option
                     else if (displayFlagFound && cleanParams.size() >= 1) {
                         String targetCmd = cleanParams.get(0);
                         if (customCompleters.containsKey(targetCmd)) {
