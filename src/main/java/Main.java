@@ -4,20 +4,19 @@ public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
-        // Infinite loop to keep the REPL running
         while (true) {
-            // Print the shell prompt
             System.out.print("$ ");
-
-            // Read user input
             String input = scanner.nextLine();
 
-            // Skip empty inputs and prompt again
             if (input.trim().isEmpty()) {
                 continue;
             }
 
-            // Print the command not found message
+            // Check if the command is "exit" to terminate the shell
+            if (input.equals("exit")) {
+                break;
+            }
+
             System.out.println(input + ": command not found");
         }
     }
