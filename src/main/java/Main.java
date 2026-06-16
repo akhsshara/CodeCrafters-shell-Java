@@ -287,7 +287,7 @@ public class Main {
                 if (file.getParentFile() != null) {
                     file.getParentFile().mkdirs();
                 }
-                customErr = new PrintStream(new FileOutputStream(file, appendStderr)));
+                customErr = new PrintStream(new FileOutputStream(file, appendStderr));
                 System.setErr(customErr);
             }
 
