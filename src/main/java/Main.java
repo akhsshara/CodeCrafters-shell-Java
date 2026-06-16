@@ -18,8 +18,18 @@ public class Main {
             } 
             // Check if the command starts with "echo "
             else if (input.startsWith("echo ")) {
-                // Print everything after "echo "
                 System.out.println(input.substring(5));
+            } 
+            // Check if the command starts with "type "
+            else if (input.startsWith("type ")) {
+                String commandToCheck = input.substring(5).trim();
+                
+                // For this stage, handle echo, exit, and type builtins
+                if (commandToCheck.equals("echo") || commandToCheck.equals("exit") || commandToCheck.equals("type")) {
+                    System.out.println(commandToCheck + " is a shell builtin");
+                } else {
+                    System.out.println(commandToCheck + ": not found");
+                }
             } 
             // Handle invalid commands
             else {
