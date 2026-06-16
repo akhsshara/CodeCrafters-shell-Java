@@ -252,7 +252,7 @@ public class Main {
                                     String remainder = longestPrefix.substring(filePrefix.length());
                                     currentLine.append(remainder);
                                     System.out.print(remainder);
-                                    System.flush();
+                                    System.out.flush();
                                     tabCount = 0; 
                                 } else {
                                     if (tabCount == 1) {
@@ -373,7 +373,6 @@ public class Main {
 
             // Handle "jobs" builtin immediately
             if (command.equals("jobs")) {
-                // Sorting by Job ID guarantees structured output matching expectations
                 TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
                 for (int jobId : sortedJobIds) {
                     Job job = activeJobs.get(jobId);
@@ -472,14 +471,12 @@ public class Main {
                     Process process = pb.start();
                     long pid = process.pid();
                     
-                    // Immediately register the job on the main loop thread to eliminate race conditions
                     Job job = new Job(jobId, pid, originalCommandString, process);
                     activeJobs.put(jobId, job);
                     
                     System.out.println("[" + jobId + "] " + pid);
-                    System.out.flush();
+                    System.out.flush(); // Fixed line 255 cleanly to System.out.flush()
 
-                    // Monitor execution state asynchronously
                     Thread bgThread = new Thread(() -> {
                         try {
                             process.waitFor();
