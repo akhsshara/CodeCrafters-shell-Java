@@ -35,6 +35,10 @@ public class Main {
     private static final Map<Integer, Job> activeJobs = new ConcurrentHashMap<>();
     private static int nextJobId = 1;
 
+    // Track the current (+) and previous (-) background jobs
+    private static int currentJobId = -1;
+    private static int previousJobId = -1;
+
     public static void main(String[] args) throws Exception {
         // List of builtins available for autocompletion
         List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete", "jobs");
@@ -49,7 +53,7 @@ public class Main {
         int tabCount = 0;
 
         while (true) {
-            // --- POINT 1: Reap completed background processes BEFORE the prompt ---
+            // --- Reap completed background processes BEFORE the prompt ---
             TreeSet<Integer> backgroundCheckIds = new TreeSet<>(activeJobs.keySet());
             for (int jobId : backgroundCheckIds) {
                 Job job = activeJobs.get(jobId);
@@ -58,10 +62,19 @@ public class Main {
                     if (finishedCmd.endsWith("&")) {
                         finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
                     }
-                    // Reaped before next prompt displays with an id '-' format
-                    System.out.printf("[%d]-  %-21s%s\n", job.id, "Done", finishedCmd);
+                    
+                    // Determine status symbol (+ or - or space)
+                    String symbol = " ";
+                    if (jobId == currentJobId) symbol = "+";
+                    else if (jobId == previousJobId) symbol = "-";
+
+                    System.out.printf("[%d]%s  %-21s%s\n", job.id, symbol, "Done", finishedCmd);
                     System.out.flush();
                     activeJobs.remove(jobId);
+                    
+                    // Cleanup current/previous pointers if they are reaped
+                    if (jobId == currentJobId) currentJobId = -1;
+                    if (jobId == previousJobId) previousJobId = -1;
                 }
             }
 
@@ -402,20 +415,27 @@ public class Main {
                     }
 
                     if (command.equals("jobs")) {
-                        // --- POINT 2: Inside the 'jobs' builtin execution ---
                         TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
                         for (int jobId : sortedJobIds) {
                             Job job = activeJobs.get(jobId);
                             if (job != null) {
+                                // Dynamic symbol matching logic (+ vs -)
+                                String symbol = " ";
+                                if (jobId == currentJobId) symbol = "+";
+                                else if (jobId == previousJobId) symbol = "-";
+
                                 if (job.process.isAlive()) {
-                                    outStream.printf("[%d]+  %-24s%s\n", job.id, "Running", job.command);
+                                    outStream.printf("[%d]%s  %-24s%s\n", job.id, symbol, "Running", job.command);
                                 } else {
                                     String finishedCmd = job.command;
                                     if (finishedCmd.endsWith("&")) {
                                         finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
                                     }
-                                    outStream.printf("[%d]+  %-21s%s\n", job.id, "Done", finishedCmd);
+                                    outStream.printf("[%d]%s  %-21s%s\n", job.id, symbol, "Done", finishedCmd);
                                     activeJobs.remove(jobId);
+                                    
+                                    if (jobId == currentJobId) currentJobId = -1;
+                                    if (jobId == previousJobId) previousJobId = -1;
                                 }
                             }
                         }
@@ -502,6 +522,11 @@ public class Main {
             if (executablePath != null) {
                 if (isBackground) {
                     int jobId = nextJobId++;
+                    
+                    // Rotate the tracking of current and previous job indices
+                    previousJobId = currentJobId;
+                    currentJobId = jobId;
+
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     if (stdoutRedirectFile != null) {
                         pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
