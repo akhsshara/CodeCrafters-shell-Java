@@ -50,9 +50,7 @@ public class Main {
 
             while (true) {
                 int readByte = in.read();
-                if (readByte == -1) {
-                    return;
-                }
+                if (readByte == -1) return;
 
                 char c = (char) readByte;
 
@@ -118,9 +116,7 @@ public class Main {
                                     } else {
                                         System.out.print("\r\n");
                                         StringBuilder optionsBuilder = new StringBuilder();
-                                        for (String candidate : candidates) {
-                                            optionsBuilder.append(candidate).append("  ");
-                                        }
+                                        for (String candidate : candidates) optionsBuilder.append(candidate).append("  ");
                                         System.out.println(optionsBuilder.toString().trim());
                                         System.out.print("$ " + currentLine.toString());
                                         System.out.flush();
@@ -199,9 +195,7 @@ public class Main {
                             File[] files = targetDir.listFiles();
                             if (files != null) {
                                 for (File file : files) {
-                                    if (file.getName().startsWith(filePrefix)) {
-                                        fileCandidates.add(file.getName());
-                                    }
+                                    if (file.getName().startsWith(filePrefix)) fileCandidates.add(file.getName());
                                 }
                             }
                         }
@@ -370,9 +364,7 @@ public class Main {
                                 outStream.printf("[%d]%s  Running                 %s\n", job.id, marker, job.command);
                             } else {
                                 String finishedCmd = job.command;
-                                if (finishedCmd.endsWith("&")) {
-                                    finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
-                                }
+                                if (finishedCmd.endsWith("&")) finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
                                 outStream.printf("[%d]+  Done                 %s\n", job.id, finishedCmd);
                                 activeJobs.remove(job.id);
                             }
@@ -406,11 +398,8 @@ public class Main {
                                 outStream.println(commandToCheck + " is a shell builtin");
                             } else {
                                 String executablePath = findInPath(commandToCheck);
-                                if (executablePath != null) {
-                                    outStream.println(commandToCheck + " is " + executablePath);
-                                } else {
-                                    errStream.println(commandToCheck + ": not found");
-                                }
+                                if (executablePath != null) outStream.println(commandToCheck + " is " + executablePath);
+                                else errStream.println(commandToCheck + ": not found");
                             }
                         }
                     } else if (command.equals("complete")) {
@@ -460,28 +449,72 @@ public class Main {
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     if (stdoutRedirectFile != null) {
                         pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
                     }
                     if (stderrRedirectFile != null) {
                         pb.redirectError(appendStderr ? ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)) : ProcessBuilder.Redirect.to(new File(stderrRedirectFile)));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.PIPE);
                     }
+
                     Process process = pb.start();
                     long pid = process.pid();
                     long order = nextJobOrder++;
                     activeJobs.put(jobId, new Job(jobId, pid, originalCommandString, process, order));
+
                     System.out.println("[" + jobId + "] " + pid);
                     System.out.flush();
+
+                    if (stdoutRedirectFile == null) {
+                        Thread tOut = new Thread(() -> copyStream(process.getInputStream(), System.out));
+                        tOut.setDaemon(true);
+                        tOut.start();
+                    }
+                    if (stderrRedirectFile == null) {
+                        Thread tErr = new Thread(() -> copyStream(process.getErrorStream(), System.err));
+                        tErr.setDaemon(true);
+                        tErr.start();
+                    }
+
+                    Thread bgThread = new Thread(() -> {
+                        try {
+                            process.waitFor();
+                        } catch (Exception e) {
+                        }
+                    });
+                    bgThread.setDaemon(true);
+                    bgThread.start();
                 } else {
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
-                    if (stdoutRedirectFile != null) pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
-                    else pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                    if (stderrRedirectFile != null) pb.redirectError(appendStderr ? ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)) : ProcessBuilder.Redirect.to(new File(stderrRedirectFile)));
-                    else pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    if (stdoutRedirectFile != null) {
+                        pb.redirectOutput(appendStdout ? ProcessBuilder.Redirect.appendTo(new File(stdoutRedirectFile)) : ProcessBuilder.Redirect.to(new File(stdoutRedirectFile)));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    if (stderrRedirectFile != null) {
+                        pb.redirectError(appendStderr ? ProcessBuilder.Redirect.appendTo(new File(stderrRedirectFile)) : ProcessBuilder.Redirect.to(new File(stderrRedirectFile)));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
                     Process process = pb.start();
                     process.waitFor();
                 }
             } else {
                 System.err.println(command + ": command not found");
             }
+        }
+    }
+
+    private static void copyStream(InputStream inputStream, PrintStream out) {
+        try {
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = inputStream.read(buffer)) != -1) {
+                out.write(buffer, 0, n);
+                out.flush();
+            }
+        } catch (Exception e) {
         }
     }
 
@@ -552,9 +585,7 @@ public class Main {
             }
         }
 
-        if (currentArg.length() > 0 || hasContent) {
-            list.add(currentArg.toString());
-        }
+        if (currentArg.length() > 0 || hasContent) list.add(currentArg.toString());
         return list;
     }
 
