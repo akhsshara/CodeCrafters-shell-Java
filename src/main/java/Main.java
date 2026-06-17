@@ -6,7 +6,6 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -46,12 +45,14 @@ public class Main {
         int tabCount = 0;
 
         while (true) {
-            System.out.print("$ " + currentLine.toString());
+            System.out.print("$ " + currentLine);
             System.out.flush();
 
             while (true) {
                 int readByte = in.read();
-                if (readByte == -1) break;
+                if (readByte == -1) {
+                    return;
+                }
 
                 char c = (char) readByte;
 
@@ -74,7 +75,9 @@ public class Main {
                         TreeSet<String> candidates = new TreeSet<>();
 
                         for (String builtin : builtins) {
-                            if (builtin.startsWith(currentInput)) candidates.add(builtin);
+                            if (builtin.startsWith(currentInput)) {
+                                candidates.add(builtin);
+                            }
                         }
 
                         String pathEnv = System.getenv("PATH");
@@ -122,7 +125,7 @@ public class Main {
                                             optionsBuilder.append(candidate).append("  ");
                                         }
                                         System.out.println(optionsBuilder.toString().trim());
-                                        System.out.print("$ " + currentLine.toString());
+                                        System.out.print("$ " + currentLine);
                                         System.out.flush();
                                         tabCount = 0;
                                     }
@@ -155,86 +158,9 @@ public class Main {
                         if (fileCandidates.isEmpty() && customCompleters.containsKey(targetContextCommand)) {
                             isCustomCompleter = true;
                             String completerScript = customCompleters.get(targetContextCommand);
-
                             String currentWord = filePrefix;
                             String precedingWord = "";
 
                             if (parsedTokens.size() >= 2) {
                                 if (currentInput.endsWith(" ")) {
-                                    precedingWord = parsedTokens.get(parsedTokens.size() - 1);
-                                } else if (parsedTokens.size() >= 3) {
-                                    precedingWord = parsedTokens.get(parsedTokens.size() - 2);
-                                } else {
-                                    precedingWord = baseCommand;
-                                }
-                            }
-
-                            try {
-                                ProcessBuilder pb = new ProcessBuilder(completerScript, targetContextCommand, currentWord, precedingWord);
-                                Map<String, String> env = pb.environment();
-                                env.put("COMP_LINE", currentInput);
-                                env.put("COMP_POINT", String.valueOf(currentInput.length()));
-                                Process process = pb.start();
-                                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                                    String line;
-                                    while ((line = reader.readLine()) != null) {
-                                        if (!line.trim().isEmpty()) fileCandidates.add(line.trim());
-                                    }
-                                }
-                                process.waitFor();
-                            } catch (Exception e) {}
-                        }
-
-                        File targetDir = null;
-                        if (fileCandidates.isEmpty() && !isCustomCompleter) {
-                            String pathPrefix = "";
-                            if (filePrefix.contains("/")) {
-                                int lastSlashIdx = filePrefix.lastIndexOf('/');
-                                pathPrefix = filePrefix.substring(0, lastSlashIdx + 1);
-                                filePrefix = filePrefix.substring(lastSlashIdx + 1);
-                            }
-
-                            targetDir = new File(System.getProperty("user.dir"));
-                            if (!pathPrefix.isEmpty()) targetDir = new File(targetDir, pathPrefix);
-
-                            File[] files = targetDir.listFiles();
-                            if (files != null) {
-                                for (File file : files) {
-                                    if (file.getName().startsWith(filePrefix)) {
-                                        fileCandidates.add(file.getName());
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!fileCandidates.isEmpty()) {
-                            if (fileCandidates.size() == 1) {
-                                String match = fileCandidates.first();
-                                String remainder = match.substring(filePrefix.length());
-
-                                if (!isCustomCompleter && targetDir != null) {
-                                    File matchedFile = new File(targetDir, match);
-                                    remainder += matchedFile.isDirectory() ? "/" : " ";
-                                } else {
-                                    remainder += " ";
-                                }
-
-                                currentLine.append(remainder);
-                                System.out.print(remainder);
-                                System.out.flush();
-                                tabCount = 0;
-                            } else {
-                                String longestPrefix = findLongestCommonPrefix(new ArrayList<>(fileCandidates));
-                                if (longestPrefix.length() > filePrefix.length()) {
-                                    String remainder = longestPrefix.substring(filePrefix.length());
-                                    currentLine.append(remainder);
-                                    System.out.print(remainder);
-                                    System.out.flush();
-                                    tabCount = 0;
-                                } else {
-                                    if (tabCount == 1) {
-                                        System.out.print("\u0007");
-                                        System.out.flush();
-                                    } else {
-                                        System.out.print("\r\n");
-                                        StringBuilder optionsBuilder 
+                                    precedingWord = parsedTokens.get(parsedTokens.size() 
