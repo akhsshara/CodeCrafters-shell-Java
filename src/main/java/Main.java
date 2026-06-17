@@ -35,10 +35,6 @@ public class Main {
     private static final Map<Integer, Job> activeJobs = new ConcurrentHashMap<>();
     private static int nextJobId = 1;
 
-    // Track the current (+) and previous (-) background jobs
-    private static int currentJobId = -1;
-    private static int previousJobId = -1;
-
     public static void main(String[] args) throws Exception {
         // List of builtins available for autocompletion
         List<String> builtins = Arrays.asList("echo", "exit", "pwd", "cd", "type", "complete", "jobs");
@@ -53,6 +49,18 @@ public class Main {
         int tabCount = 0;
 
         while (true) {
+            // --- Helper lists to calculate current (+) and previous (-) active jobs dynamically ---
+            List<Integer> aliveJobIds = new ArrayList<>();
+            TreeSet<Integer> sortedJobIdsForSymbol = new TreeSet<>(activeJobs.keySet());
+            for (int jobId : sortedJobIdsForSymbol) {
+                Job job = activeJobs.get(jobId);
+                if (job != null && job.process.isAlive()) {
+                    aliveJobIds.add(jobId);
+                }
+            }
+            int currentJobId = aliveJobIds.isEmpty() ? -1 : aliveJobIds.get(aliveJobIds.size() - 1);
+            int previousJobId = aliveJobIds.size() < 2 ? -1 : aliveJobIds.get(aliveJobIds.size() - 2);
+
             // --- Reap completed background processes BEFORE the prompt ---
             TreeSet<Integer> backgroundCheckIds = new TreeSet<>(activeJobs.keySet());
             for (int jobId : backgroundCheckIds) {
@@ -63,7 +71,7 @@ public class Main {
                         finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
                     }
                     
-                    // Determine status symbol (+ or - or space)
+                    // Determine symbol based on its status right before it finished
                     String symbol = " ";
                     if (jobId == currentJobId) symbol = "+";
                     else if (jobId == previousJobId) symbol = "-";
@@ -71,10 +79,6 @@ public class Main {
                     System.out.printf("[%d]%s  %-21s%s\n", job.id, symbol, "Done", finishedCmd);
                     System.out.flush();
                     activeJobs.remove(jobId);
-                    
-                    // Cleanup current/previous pointers if they are reaped
-                    if (jobId == currentJobId) currentJobId = -1;
-                    if (jobId == previousJobId) previousJobId = -1;
                 }
             }
 
@@ -415,14 +419,24 @@ public class Main {
                     }
 
                     if (command.equals("jobs")) {
+                        // Recalculate dynamic symbols again directly inside 'jobs' call
+                        List<Integer> currentAliveIds = new ArrayList<>();
                         TreeSet<Integer> sortedJobIds = new TreeSet<>(activeJobs.keySet());
                         for (int jobId : sortedJobIds) {
                             Job job = activeJobs.get(jobId);
+                            if (job != null && job.process.isAlive()) {
+                                currentAliveIds.add(jobId);
+                            }
+                        }
+                        int jobsCurrentId = currentAliveIds.isEmpty() ? -1 : currentAliveIds.get(currentAliveIds.size() - 1);
+                        int jobsPreviousId = currentAliveIds.size() < 2 ? -1 : currentAliveIds.get(currentAliveIds.size() - 2);
+
+                        for (int jobId : sortedJobIds) {
+                            Job job = activeJobs.get(jobId);
                             if (job != null) {
-                                // Dynamic symbol matching logic (+ vs -)
                                 String symbol = " ";
-                                if (jobId == currentJobId) symbol = "+";
-                                else if (jobId == previousJobId) symbol = "-";
+                                if (jobId == jobsCurrentId) symbol = "+";
+                                else if (jobId == jobsPreviousId) symbol = "-";
 
                                 if (job.process.isAlive()) {
                                     outStream.printf("[%d]%s  %-24s%s\n", job.id, symbol, "Running", job.command);
@@ -433,9 +447,6 @@ public class Main {
                                     }
                                     outStream.printf("[%d]%s  %-21s%s\n", job.id, symbol, "Done", finishedCmd);
                                     activeJobs.remove(jobId);
-                                    
-                                    if (jobId == currentJobId) currentJobId = -1;
-                                    if (jobId == previousJobId) previousJobId = -1;
                                 }
                             }
                         }
@@ -522,10 +533,6 @@ public class Main {
             if (executablePath != null) {
                 if (isBackground) {
                     int jobId = nextJobId++;
-                    
-                    // Rotate the tracking of current and previous job indices
-                    previousJobId = currentJobId;
-                    currentJobId = jobId;
 
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     if (stdoutRedirectFile != null) {
