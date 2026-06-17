@@ -393,8 +393,13 @@ public class Main {
                                 if (job.process.isAlive()) {
                                     outStream.printf("[%d]+  %-24s%s\n", job.id, "Running", job.command);
                                 } else {
-                                    // Process has exited, display it as 'Done' and remove it from tracking map
-                                    outStream.printf("[%d]+  %-24s%s\n", job.id, "Done", job.command);
+                                    // Strip trailing ampersand (&) for finished jobs to match the required spec
+                                    String finishedCmd = job.command;
+                                    if (finishedCmd.endsWith("&")) {
+                                        finishedCmd = finishedCmd.substring(0, finishedCmd.length() - 1).trim();
+                                    }
+                                    // Match standard spacing for Done output: Expected requires a 21-character field format
+                                    outStream.printf("[%d]+  %-21s%s\n", job.id, "Done", finishedCmd);
                                     activeJobs.remove(jobId);
                                 }
                             }
